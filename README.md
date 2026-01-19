@@ -223,7 +223,12 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for detailed guidelines.
 
 **v1.1** - Local LLM support (Ollama), Code history, Batch operations  
 **v1.2** - Multi-step workflows, Template library, Voice input  
+**v2.0** - **Full conversational chatbot interface** with context memory and interactive dialogue  
 **Future** - Community prompt library, Video tutorials, Blender 4.5+ features
+
+### Vision: Conversational AI Assistant
+
+Future versions will transform this into a proper chatbot experience where you can have back-and-forth conversations with the AI, refine results iteratively, and build complex scenes through natural dialogue. The AI will remember context, suggest improvements, and guide you through multi-step creative processes.
 
 Full roadmap: [docs/roadmap.md](docs/roadmap.md)
 
