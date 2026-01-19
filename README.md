@@ -146,20 +146,37 @@ Or download `blender_llm_addon.zip` from releases.
 ### Still broken?
 → Click "Test Configuration" → Check console output → [Open issue](https://github.com/suryansh00001/Blender-Extension/issues)
 
-**More help:** [TEST_GUIDE.md](TEST_GUIDE.md) • [Discussions](https://github.com/suryansh00001/Blender-Extension/discussions)
+**Common Error Messages:**
+- "Import blocked: os" - This is normal! Security feature blocking unsafe code
+- "Connection timeout" - Check internet connection or try different provider
+- "Invalid API key" - Verify key is correct and has credits remaining
 
 ---
 
-## Security
+## Security & Safety
 
-This addon is safe by design:
+This addon is designed with security-first principles:
 
-**Blocked:** File access • Network requests • System commands • Dangerous imports  
-**Allowed:** Blender operations • Object creation • Materials • Animation
+### What's Blocked
+- **File System:** Cannot read/write files (blocks `os`, `open`, `shutil`, `pathlib`)
+- **Network:** Cannot make HTTP requests (blocks `requests`, `urllib`, `socket`)
+- **System:** Cannot execute shell commands (blocks `subprocess`, `sys`)
+- **Code Execution:** Cannot use `eval()`, `exec()`, or dynamic imports
 
-All code is validated before execution. Use preview mode for additional safety.
+### What's Allowed
+- **Blender API:** Full access to `bpy`, `mathutils`, `bmesh`
+- **3D Operations:** Create, modify, delete objects and scenes
+- **Materials:** Shader nodes, textures, materials
+- **Animation:** Keyframes, curves, constraints
+- **Math:** Standard math operations and calculations
 
-Full details: [SECURITY.md](SECURITY.md)
+### Security Layers
+1. **AST Validation** - Code is parsed and analyzed before execution
+2. **Import Restrictions** - Only safe modules can be imported
+3. **Safe Namespace** - Restricted builtins and globals
+4. **Preview Mode** - Review code before execution (recommended)
+
+**⚠️ User Responsibility:** Always use preview mode when testing new commands. Back up important projects before experimenting.
 
 ---
 
@@ -206,31 +223,114 @@ addon/
 
 ## Contributing
 
-Found a bug? Have an idea? Contributions welcome!
+Found a bug? Have an idea? Contributions are welcome!
 
-1. Fork the repo
-2. Create a branch: `git checkout -b feature-name`
-3. Make changes and test in Blender
-4. Commit: `git commit -m 'Add feature'`
-5. Push: `git push origin feature-name`
-6. Open a pull request
+### How to Contribute
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for detailed guidelines.
+1. **Fork** the repository
+2. **Create** a feature branch: `git checkout -b feature/amazing-feature`
+3. **Make** your changes and test thoroughly in Blender
+4. **Commit** with clear messages: `git commit -m 'Add amazing feature'`
+5. **Push** to your branch: `git push origin feature/amazing-feature`
+6. **Open** a Pull Request with description of changes
+
+### Contribution Ideas
+
+**Easy (Good First Issues):**
+- Documentation improvements
+- Example prompts and use cases
+- UI text and error message improvements
+- Bug fixes with clear reproduction
+
+**Medium:**
+- New operator features
+- UI/UX enhancements
+- Better error handling
+- Performance optimizations
+
+**Advanced:**
+- New LLM provider integrations
+- Local LLM support (Ollama, LM Studio)
+- Context memory system
+- Multi-step workflow engine
+
+### Code Guidelines
+
+- Follow PEP 8 style for Python code
+- Add docstrings to new functions
+- Test in multiple Blender versions if possible
+- Keep security features intact
+- Update documentation for new features
+
+### Reporting Issues
+
+When opening an issue, include:
+- Blender version (`Help` → `About Blender`)
+- Operating system and version
+- AI provider being used
+- Complete error message from console
+- Steps to reproduce the problem
+- Expected vs actual behavior
 
 ---
 
-## Roadmap
+## Roadmap & Future Plans
 
-**v1.1** - Local LLM support (Ollama), Code history, Batch operations  
-**v1.2** - Multi-step workflows, Template library, Voice input  
-**v2.0** - **Full conversational chatbot interface** with context memory and interactive dialogue  
-**Future** - Community prompt library, Video tutorials, Blender 4.5+ features
+### Upcoming Releases
 
-### Vision: Conversational AI Assistant
+**v1.1 (Q2 2026)**
+- Local LLM support (Ollama, LM Studio)
+- Code history and favorites system
+- Batch operations for multiple objects
+- Custom keyboard shortcuts
+- Improved error messages
 
-Future versions will transform this into a proper chatbot experience where you can have back-and-forth conversations with the AI, refine results iteratively, and build complex scenes through natural dialogue. The AI will remember context, suggest improvements, and guide you through multi-step creative processes.
+**v1.2 (Q3 2026)**
+- Multi-step workflow builder
+- Template library for common tasks
+- Voice input support
+- CVersion History
 
-Full roadmap: [docs/roadmap.md](docs/roadmap.md)
+### v1.0.0 (January 20, 2026) - Initial Release
+
+**Features:**
+- Multi-provider LLM support (OpenAI, Anthropic, Gemini, Custom)
+- Natural language to Python code generation
+- Code preview mode with execution control
+- Comprehensive security validation system
+- API key management in Blender preferences
+- Quick actions (copy, clear, test configuration)
+- Production-grade system prompts
+- Native UI integration in 3D Viewport
+
+**Security:**
+- AST-based code validation
+- Import restrictions (whitelist/blacklist)
+- Safe execution environment
+- Blocks file system, network, and system operations
+
+**Documentation:**
+- Complete README with examples
+- Installation and setup guides
+- Troubleshooting section
+- Security documentation
+
+### Long-term Vision
+
+Transform this into a true conversational AI assistant where you can:
+- Have natural conversations about your 3D work
+- Refine results through dialogue ("make it bigger", "change the color")
+- Get suggestions and creative ideas from the AI
+- Build complex scenes step-by-step with guidance
+- Learn Blender through interactive teaching
+
+**Community Features:**
+- Shared prompt library
+- User-contributed templates
+- Video tutorials and examples
+- Plugin marketplace for extensions
+
+Want to contribute to these features? Check the [Contributing](#contributing) section!
 
 ---
 
