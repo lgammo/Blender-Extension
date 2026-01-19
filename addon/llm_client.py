@@ -1,7 +1,7 @@
 """
 LLM Client for Blender LLM Assistant
 Handles communication with various LLM API providers.
-"""
+Author: Suryansh (https://github.com/suryansh00001)"""
 
 import os
 import json

@@ -1,7 +1,7 @@
 """
 Operators for Blender LLM Assistant
 Handles user actions and orchestrates LLM communication and code execution.
-"""
+Author: Suryansh (https://github.com/suryansh00001)"""
 
 import bpy
 from bpy.types import Operator
@@ -154,6 +154,86 @@ class LLM_OT_CopyCode(Operator):
         return {'FINISHED'}
 
 
+class LLM_OT_TestConfig(Operator):
+    """Test API configuration and show debug info"""
+    bl_idname = "llm.test_config"
+    bl_label = "Test Configuration"
+    bl_description = "Test if API key is configured correctly"
+    bl_options = {'INTERNAL'}
+    
+    def execute(self, context):
+        scene = context.scene
+        provider = scene.llm_api_provider
+        
+        print("\n" + "="*70)
+        print("CONFIGURATION TEST")
+        print("="*70)
+        
+        # Test addon access
+        print(f"\n1. Testing addon access...")
+        try:
+            addon_prefs = context.preferences.addons.get('addon')
+            if addon_prefs:
+                print(f"   ✓ Addon found: {addon_prefs}")
+                if hasattr(addon_prefs, 'preferences'):
+                    print(f"   ✓ Preferences accessible")
+                    prefs = addon_prefs.preferences
+                    
+                    # Show what we can read
+                    if provider == 'GEMINI':
+                        key = prefs.gemini_api_key
+                        model = prefs.gemini_model
+                        print(f"   Provider: GEMINI")
+                        print(f"   API Key: {'*' * 10 if key else 'NOT SET'} ({len(key) if key else 0} chars)")
+                        print(f"   Model: {model}")
+                    elif provider == 'OPENAI':
+                        key = prefs.openai_api_key
+                        model = prefs.openai_model
+                        print(f"   Provider: OPENAI")
+                        print(f"   API Key: {'*' * 10 if key else 'NOT SET'} ({len(key) if key else 0} chars)")
+                        print(f"   Model: {model}")
+                    elif provider == 'ANTHROPIC':
+                        key = prefs.anthropic_api_key
+                        model = prefs.anthropic_model
+                        print(f"   Provider: ANTHROPIC")
+                        print(f"   API Key: {'*' * 10 if key else 'NOT SET'} ({len(key) if key else 0} chars)")
+                        print(f"   Model: {model}")
+                else:
+                    print(f"   ✗ Preferences not accessible")
+            else:
+                print(f"   ✗ Addon 'addon' not found")
+                print(f"   Available addons: {list(context.preferences.addons.keys())}")
+        except Exception as e:
+            print(f"   ✗ Error: {e}")
+        
+        # Test config functions
+        print(f"\n2. Testing config.get_api_key()...")
+        api_key = config.get_api_key(provider)
+        if api_key:
+            print(f"   ✓ API key found: {'*' * 10} ({len(api_key)} chars)")
+            self.report({'INFO'}, f"✓ API key configured ({len(api_key)} chars)")
+        else:
+            print(f"   ✗ No API key found")
+            self.report({'ERROR'}, "✗ API key NOT configured")
+        
+        print(f"\n3. Testing config.get_model_name()...")
+        model = config.get_model_name(provider)
+        print(f"   Model: {model}")
+        
+        print(f"\n4. Testing config.is_api_configured()...")
+        is_configured = config.is_api_configured(provider)
+        print(f"   Result: {is_configured}")
+        
+        print("\n" + "="*70 + "\n")
+        
+        if is_configured:
+            self.report({'INFO'}, "✓ Configuration is valid!")
+        else:
+            self.report({'ERROR'}, "✗ Configuration incomplete - check console")
+        
+        return {'FINISHED'}
+
+
 # List of all operator classes
 classes = (
     LLM_OT_SendPrompt,
@@ -161,6 +241,7 @@ classes = (
     LLM_OT_ClearPrompt,
     LLM_OT_ClearResponse,
     LLM_OT_CopyCode,
+    LLM_OT_TestConfig,
 )
 
 

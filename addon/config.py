@@ -1,7 +1,7 @@
 """
 Configuration management for Blender LLM Assistant
 Handles API keys, model settings, and environment variable overrides.
-"""
+Author: Suryansh (https://github.com/suryansh00001)"""
 
 import os
 from typing import Optional, Dict, Any
@@ -108,25 +108,29 @@ def get_api_key(provider: str) -> Optional[str]:
     # Try to get from Blender preferences first
     try:
         import bpy
-        prefs = bpy.context.preferences.addons.get(__package__.split('.')[0])
-        if prefs and prefs.preferences:
+        # The addon is installed as 'addon' folder
+        addon_prefs = bpy.context.preferences.addons.get('addon')
+        if addon_prefs and hasattr(addon_prefs, 'preferences'):
+            prefs = addon_prefs.preferences
             if provider == APIProvider.OPENAI:
-                key = prefs.preferences.openai_api_key
+                key = prefs.openai_api_key
                 if key and key.strip():
                     return key.strip()
             elif provider == APIProvider.ANTHROPIC:
-                key = prefs.preferences.anthropic_api_key
+                key = prefs.anthropic_api_key
                 if key and key.strip():
                     return key.strip()
             elif provider == APIProvider.GEMINI:
-                key = prefs.preferences.gemini_api_key
+                key = prefs.gemini_api_key
                 if key and key.strip():
                     return key.strip()
             elif provider == APIProvider.CUSTOM:
-                key = prefs.preferences.custom_api_key
+                key = prefs.custom_api_key
                 if key and key.strip():
                     return key.strip()
-    except:
+    except Exception as e:
+        if DEBUG_MODE:
+            print(f"[DEBUG] Could not read preferences: {e}")
         pass  # Blender context not available, fall back to env vars
     
     # Fall back to environment variables
@@ -159,22 +163,23 @@ def get_model_name(provider: str) -> str:
     # Try Blender preferences first
     try:
         import bpy
-        prefs = bpy.context.preferences.addons.get(__package__.split('.')[0])
-        if prefs and prefs.preferences:
+        addon_prefs = bpy.context.preferences.addons.get('addon')
+        if addon_prefs and hasattr(addon_prefs, 'preferences'):
+            prefs = addon_prefs.preferences
             if provider == APIProvider.OPENAI:
-                model = prefs.preferences.openai_model
+                model = prefs.openai_model
                 if model and model.strip():
                     return model.strip()
             elif provider == APIProvider.ANTHROPIC:
-                model = prefs.preferences.anthropic_model
+                model = prefs.anthropic_model
                 if model and model.strip():
                     return model.strip()
             elif provider == APIProvider.GEMINI:
-                model = prefs.preferences.gemini_model
+                model = prefs.gemini_model
                 if model and model.strip():
                     return model.strip()
             elif provider == APIProvider.CUSTOM:
-                model = prefs.preferences.custom_model
+                model = prefs.custom_model
                 if model and model.strip():
                     return model.strip()
     except:
@@ -211,9 +216,9 @@ def get_api_endpoint(provider: str) -> Optional[str]:
         # Try Blender preferences first
         try:
             import bpy
-            prefs = bpy.context.preferences.addons.get(__package__.split('.')[0])
-            if prefs and prefs.preferences:
-                endpoint = prefs.preferences.custom_api_endpoint
+            addon_prefs = bpy.context.preferences.addons.get('addon')
+            if addon_prefs and hasattr(addon_prefs, 'preferences'):
+                endpoint = addon_prefs.preferences.custom_api_endpoint
                 if endpoint and endpoint.strip():
                     return endpoint.strip()
         except:

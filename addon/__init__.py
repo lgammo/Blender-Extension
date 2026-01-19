@@ -1,11 +1,12 @@
-"""
-Blender LLM Assistant Addon
-Generates and executes Blender Python code from natural language prompts using LLM.
+"""Blender LLM Assistant - AI-powered code generation for Blender
+
+Author: Suryansh (https://github.com/suryansh00001)
+License: MIT | Version: 1.0.0
 """
 
 bl_info = {
     "name": "Blender LLM Assistant",
-    "author": "Your Name",
+    "author": "Suryansh",
     "version": (1, 0, 0),
     "blender": (3, 0, 0),
     "location": "View3D > Sidebar > LLM",

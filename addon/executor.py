@@ -1,7 +1,7 @@
 """
 Code Executor for Blender LLM Assistant
 Validates and safely executes AI-generated Blender Python code.
-"""
+Author: Suryansh (https://github.com/suryansh00001)"""
 
 import re
 import ast

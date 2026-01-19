@@ -1,7 +1,7 @@
 """
 UI Panels for Blender LLM Assistant
 Provides user interface in the 3D View sidebar.
-"""
+Author: Suryansh (https://github.com/suryansh00001)"""
 
 import bpy
 from bpy.types import Panel
@@ -33,8 +33,10 @@ class LLM_PT_MainPanel(Panel):
         box = layout.box()
         box.label(text="Configuration:", icon='SETTINGS')
         box.prop(scene, "llm_api_provider", text="Provider")
-        
-        # Show code toggle
+                # Test config button
+        row = box.row()
+        row.operator("llm.test_config", text="Test Configuration", icon='INFO')
+                # Show code toggle
         box.prop(scene, "llm_show_code", text="Preview Code Before Execution")
         
         # Prompt Input Section
@@ -42,10 +44,13 @@ class LLM_PT_MainPanel(Panel):
         layout.label(text="Enter Your Command:", icon='TOOL_SETTINGS')
         
         # Multi-line text input for prompt
-        col = layout.column(align=True)
-        col.scale_y = 1.2
-        for i in range(3):  # Create 3 rows for multi-line appearance
-            col.prop(scene, "llm_prompt", text="")
+        box = layout.box()
+        box.scale_y = 0.8
+        col = box.column(align=True)
+        
+        # Split the text area into multiple rows for better display
+        split = col.split(factor=1.0, align=True)
+        split.prop(scene, "llm_prompt", text="")
         
         # Action buttons row
         row = layout.row(align=True)
