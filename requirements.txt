@@ -1,0 +1,13 @@
+# Core dependencies
+requests>=2.31.0
+
+# LLM API clients (install based on your provider)
+openai>=1.0.0
+anthropic>=0.7.0
+
+# Optional: for local LLM support
+# transformers>=4.30.0
+# torch>=2.0.0
+
+# Utilities
+python-dotenv>=1.0.0
