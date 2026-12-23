@@ -75,13 +75,19 @@ def load_system_prompt() -> str:
 # API Request Functions
 # ============================================================================
 
-def send_to_llm(user_prompt: str, api_provider: str) -> str:
+def send_to_llm(
+    user_prompt: str,
+    api_provider: str,
+    api_config: Optional[Dict[str, Any]] = None,
+) -> str:
     """
     Send a prompt to the LLM API and return generated Blender Python code.
     
     Args:
         user_prompt: User's natural language prompt
         api_provider: API provider identifier (OPENAI, ANTHROPIC, CUSTOM)
+        api_config: Configuration captured on the main thread for worker calls.
+            If omitted, configuration is read from Blender preferences.
     
     Returns:
         Generated Blender Python code as string
@@ -94,18 +100,21 @@ def send_to_llm(user_prompt: str, api_provider: str) -> str:
             "HTTP client not available. Install requests: pip install requests"
         )
     
-    # Validate configuration
-    if not config.is_api_configured(api_provider):
-        raise LLMAPIError(f"API provider '{api_provider}' is not properly configured")
+    if api_config is None:
+        if not config.is_api_configured(api_provider):
+            raise LLMAPIError(f"API provider '{api_provider}' is not properly configured")
+        api_config = config.get_config_dict(api_provider)
+
+    if not api_config.get('api_key'):
+        raise LLMAPIError(f"API provider '{api_provider}' has no API key")
+    if api_provider == config.APIProvider.CUSTOM and not api_config.get('endpoint'):
+        raise LLMAPIError("Custom API endpoint is not configured")
     
     # Load system prompt
     system_prompt = load_system_prompt()
     
-    # Get configuration
-    api_config = config.get_config_dict(api_provider)
-    
     if config.DEBUG_MODE:
-        config.print_debug_config(api_provider)
+        print(f"[DEBUG] API provider: {api_provider}, model: {api_config['model']}")
         print(f"[DEBUG] User prompt: {user_prompt[:100]}...")
     
     # Route to appropriate API handler

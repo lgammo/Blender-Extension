@@ -123,6 +123,33 @@ def _check_dangerous_patterns(code: str) -> None:
                 )
 
 
+def _get_attribute_chain(node: ast.Attribute) -> list:
+    """
+    Extract the full attribute chain from an AST node.
+    
+    For example, for 'bpy.data.objects.remove', returns ['bpy', 'data', 'objects', 'remove']
+    
+    Args:
+        node: AST Attribute node
+        
+    Returns:
+        List of attribute names in the chain, or empty list if unable to extract
+    """
+    chain = []
+    current = node
+    
+    # Walk up the attribute chain
+    while isinstance(current, ast.Attribute):
+        chain.insert(0, current.attr)
+        current = current.value
+    
+    # Add the base name if it's a Name node
+    if isinstance(current, ast.Name):
+        chain.insert(0, current.id)
+    
+    return chain
+
+
 def _analyze_ast(tree: ast.AST, code: str) -> None:
     """
     Analyze AST for unsafe operations.
@@ -160,11 +187,27 @@ def _analyze_ast(tree: ast.AST, code: str) -> None:
             # Block specific dangerous attributes
             dangerous_attrs = {
                 'system', 'popen', 'spawn', 'fork', 'exec',
-                'execl', 'execv', 'kill', 'remove', 'rmdir',
+                'execl', 'execv', 'kill', 'rmdir',
                 'unlink', 'mkdir', 'makedirs', 'chdir',
             }
             
-            if attr_name in dangerous_attrs:
+            # Special handling for 'remove' - it's safe in Blender contexts but dangerous in OS contexts
+            if attr_name == 'remove':
+                # Get the full attribute chain to determine context
+                # e.g., bpy.data.objects.remove -> ['bpy', 'data', 'objects', 'remove']
+                attr_chain = _get_attribute_chain(node)
+                
+                # Allow .remove() only in safe Blender API contexts
+                if attr_chain and attr_chain[0] in ('bpy', 'bmesh', 'mathutils', 'gpu'):
+                    # Safe Blender context - allow it
+                    pass
+                else:
+                    # Potentially unsafe context (os.path.remove, etc.) - block it
+                    raise CodeValidationError(
+                        f"Blocked attribute access '{attr_name}' at line {node.lineno} "
+                        f"(only allowed in Blender API contexts like bpy.data.*.remove)"
+                    )
+            elif attr_name in dangerous_attrs:
                 raise CodeValidationError(
                     f"Blocked attribute access '{attr_name}' at line {node.lineno}"
                 )

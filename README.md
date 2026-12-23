@@ -49,6 +49,17 @@ No coding required. No documentation needed. Just describe what you want.
 
 ## Features
 
+**Responsive requests**
+- LLM network requests run in a background worker; viewport input passes through.
+- Press Escape while waiting to discard the request. This does not abort the
+  underlying HTTP call; late replies are ignored and the configured timeout applies.
+- Preview mode and manual execution remain available. Validation and Blender code
+  execution run on the main thread and can still block for expensive scripts.
+- Restart Blender after replacing addon Python files to ensure the new code loads.
+- Earlier timer-test and async-job notes are preserved in
+  `archive\misplaced-home-2026-12-23`; they contain superseded or incorrect
+  instructions and should not be used to install or run the addon.
+
 **Multi-AI Support**  
 OpenAI GPT-4 • Anthropic Claude • Google Gemini • Custom APIs
 
