@@ -71,7 +71,7 @@ DEFAULT_TEMPERATURE = 0.3  # Lower for code generation reliability
 ENV_TEMPERATURE = 'LLM_TEMPERATURE'
 
 # Max tokens for response
-DEFAULT_MAX_TOKENS = 40960
+DEFAULT_MAX_TOKENS = 4096
 ENV_MAX_TOKENS = 'LLM_MAX_TOKENS'
 
 # Request timeout in seconds
