@@ -88,6 +88,9 @@ def _resolve_quick_action(operator, context, key, prompt, expected, actions, exp
         if getattr(operator, "_resolving_conflict", False):
             operator.report({'WARNING'}, "Quick action changed again; retry and review")
             return {'CANCELLED'}
+        if not getattr(operator, "_allow_conflict_dialog", False):
+            operator.report({'WARNING'}, "Quick action changed; retry and review")
+            return {'CANCELLED'}
         operator._conflict = (key, prompt, conflict.current, actions, expanded)
         operator._resolving_conflict = True
         if bpy.app.version >= (4, 5, 0):
@@ -107,13 +110,20 @@ def _resolve_quick_action(operator, context, key, prompt, expected, actions, exp
 
 
 class _QuickActionConflictDialog:
+    def invoke(self, context, event):
+        self._allow_conflict_dialog = True
+        try:
+            return self.execute(context)
+        finally:
+            self._allow_conflict_dialog = False
+
     def draw(self, context):
         key, prompt, current, _, _ = self._conflict
         self.layout.label(text="Quick Action changed in another Blender instance", icon='ERROR')
         self.layout.label(text=f"Key: {key}")
-        self.layout.label(text="Current: " + ("Deleted" if current is None else current[:120]))
-        self.layout.label(text="Mine: " + ("Delete" if prompt is None else prompt[:120]))
-        self.layout.label(text="Apply Mine replaces the current version; Cancel keeps it.")
+        self.layout.label(text="Current: " + ("Deleted" if current is None else " ".join(current.split())[:120]))
+        self.layout.label(text="Mine: " + ("Delete" if prompt is None else " ".join(prompt.split())[:120]))
+        self.layout.label(text="Confirm replaces the current version; Cancel keeps it.")
 
     def _apply_conflict(self, context):
         key, prompt, current, actions, expanded = self._conflict
@@ -141,7 +151,8 @@ def _save_quick_action(operator, context, key, prompt, expanded=False):
     try:
         actions = quick_actions(context)
         expected = _action_baseline(context, key, actions)
-        if expected == prompt and actions.get(key) == prompt:
+        if actions.get(key) == prompt:
+            _remember_action(context, key, prompt, actions)
             if expanded:
                 context.scene.llm_quick_action_key = key
                 context.scene.llm_prompt = prompt
@@ -253,12 +264,18 @@ class LLM_OT_RemoveExpandedQuickAction(_QuickActionConflictDialog, Operator):
         try:
             actions = quick_actions(context)
             self._expected = _action_baseline(context, self.key, actions)
-            if self._expected is None and self.key not in actions:
+            if self.key not in actions:
                 self.report({'WARNING'}, "Quick action does not exist")
                 return {'CANCELLED'}
         except settings.SettingsError as error:
             self.report({'ERROR'}, str(error))
             return {'CANCELLED'}
+        if self._expected != actions.get(self.key):
+            self._allow_conflict_dialog = True
+            try:
+                return _resolve_quick_action(self, context, self.key, None, self._expected, actions)
+            finally:
+                self._allow_conflict_dialog = False
         if bpy.app.version >= (4, 5, 0):
             return context.window_manager.invoke_props_dialog(
                 self, width=500, confirm_text="Delete"

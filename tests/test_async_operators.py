@@ -964,7 +964,7 @@ class AsyncOperatorTests(unittest.TestCase):
                     self.scene.llm_prompt_draft = "My edit"
                     self.settings.update_quick_action("Action", remote, "Original", {})
                     save = self.ops.LLM_OT_SaveExpandedPromptAsQuickAction()
-                    self.assertEqual(save.execute(self.context), {'RUNNING_MODAL'})
+                    self.assertEqual(save.invoke(self.context, None), {'RUNNING_MODAL'})
                     self.assertEqual(self.scene.llm_prompt_draft, "My edit")
                     self.assertEqual(self.settings.get_quick_actions().get("Action"), remote)
                     save.layout = Mock()
@@ -990,11 +990,24 @@ class AsyncOperatorTests(unittest.TestCase):
         self.settings.update_quick_action("Action", "Remote", "Original", {})
         self.wm.invoke_props_dialog = Mock(return_value={'RUNNING_MODAL'})
         save = self.ops.LLM_OT_SavePromptAsQuickAction()
-        self.assertEqual(save.execute(self.context), {'RUNNING_MODAL'})
+        self.assertEqual(save.invoke(self.context, None), {'RUNNING_MODAL'})
         self.settings.update_quick_action("Action", "Newer", "Remote", {})
         self.assertEqual(save.execute(self.context), {'CANCELLED'})
         self.assertEqual(self.settings.get_quick_actions()["Action"], "Newer")
         self.assertEqual(self.scene.llm_prompt, "Mine")
+
+    def test_same_remote_update_needs_no_conflict_dialog(self):
+        self.settings.save_quick_actions({"Action": "Original"})
+        load = self.ops.LLM_OT_LoadQuickAction()
+        load.key = "Action"
+        self.assertEqual(load.execute(self.context), {'FINISHED'})
+        self.scene.llm_prompt = "Same"
+        self.settings.update_quick_action("Action", "Same", "Original", {})
+        self.wm.invoke_props_dialog = Mock(return_value={'RUNNING_MODAL'})
+        save = self.ops.LLM_OT_SavePromptAsQuickAction()
+        self.assertEqual(save.invoke(self.context, None), {'FINISHED'})
+        self.wm.invoke_props_dialog.assert_not_called()
+        self.assertEqual(json.loads(self.scene.llm_quick_action_baseline)["Action"], "Same")
 
     def test_conflict_for_action_created_after_opening_editor(self):
         self.settings.save_quick_actions({})
@@ -1005,7 +1018,7 @@ class AsyncOperatorTests(unittest.TestCase):
         self.scene.llm_prompt_draft = "Mine"
         self.settings.update_quick_action("New", "Remote", None, {})
         save = self.ops.LLM_OT_SaveExpandedPromptAsQuickAction()
-        self.assertEqual(save.execute(self.context), {'RUNNING_MODAL'})
+        self.assertEqual(save.invoke(self.context, None), {'RUNNING_MODAL'})
         self.assertEqual(self.settings.get_quick_actions()["New"], "Remote")
         self.assertEqual(self.scene.llm_prompt_draft, "Mine")
 
@@ -1020,10 +1033,24 @@ class AsyncOperatorTests(unittest.TestCase):
         self.settings.update_quick_action("Action", "Remote", "Original", {})
         remove = self.ops.LLM_OT_RemoveExpandedQuickAction()
         self.assertEqual(remove.invoke(self.context, None), {'RUNNING_MODAL'})
-        self.assertEqual(remove.execute(self.context), {'RUNNING_MODAL'})
         self.assertEqual(self.settings.get_quick_actions()["Action"], "Remote")
         self.assertEqual(remove.execute(self.context), {'FINISHED'})
         self.assertNotIn("Action", self.settings.get_quick_actions())
+
+    def test_expanded_delete_retries_if_change_arrives_during_confirmation(self):
+        self.settings.save_quick_actions({"Action": "Original"})
+        self.scene.llm_quick_action_key_draft = "Action"
+        self.ops.begin_quick_action_edit(self.context)
+        self.wm.invoke_props_dialog = Mock(return_value={'RUNNING_MODAL'})
+        remove = self.ops.LLM_OT_RemoveExpandedQuickAction()
+        self.assertEqual(remove.invoke(self.context, None), {'RUNNING_MODAL'})
+        self.settings.update_quick_action("Action", "Remote", "Original", {})
+        self.assertEqual(remove.execute(self.context), {'CANCELLED'})
+        self.assertEqual(self.wm.invoke_props_dialog.call_count, 1)
+        self.assertEqual(self.settings.get_quick_actions()["Action"], "Remote")
+        retry = self.ops.LLM_OT_RemoveExpandedQuickAction()
+        self.assertEqual(retry.invoke(self.context, None), {'RUNNING_MODAL'})
+        self.assertEqual(retry._conflict[2], "Remote")
 
     def test_delete_conflict_allows_cancel_or_delete_updated_action(self):
         for apply_mine in (False, True):
@@ -1033,7 +1060,7 @@ class AsyncOperatorTests(unittest.TestCase):
                 remove.key, remove.expected = "Action", "Original"
                 self.settings.update_quick_action("Action", "Remote edit", "Original", {})
                 self.wm.invoke_props_dialog = Mock(return_value={'RUNNING_MODAL'})
-                self.assertEqual(remove.execute(self.context), {'RUNNING_MODAL'})
+                self.assertEqual(remove.invoke(self.context, None), {'RUNNING_MODAL'})
                 self.assertEqual(self.settings.get_quick_actions()["Action"], "Remote edit")
                 if apply_mine:
                     self.assertEqual(remove.execute(self.context), {'FINISHED'})

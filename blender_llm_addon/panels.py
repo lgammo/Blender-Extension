@@ -157,6 +157,7 @@ class LLM_OT_EditPrompt(Operator):
             layout.label(text="Multiline editing requires Blender 5.2 or newer", icon='INFO')
         layout.prop(scene, "llm_show_code", text="Preview Code Before Execution")
         row = layout.row(align=True)
+        row.operator_context = 'INVOKE_DEFAULT'
         row.operator("llm.save_expanded_prompt_as_quick_action", icon='ADD')
         label = "Generate Code" if scene.llm_show_code else "Generate & Execute"
         row.operator("llm.send_expanded_prompt", text=label, icon='PLAY')
@@ -216,6 +217,7 @@ class LLM_MT_RemoveQuickAction(Menu):
             return
         if not actions:
             self.layout.label(text="No quick actions")
+        self.layout.operator_context = 'INVOKE_DEFAULT'
         for key in actions:
             op = self.layout.operator("llm.remove_quick_action", text=key)
             op.key = key
