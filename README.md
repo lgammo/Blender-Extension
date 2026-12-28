@@ -53,6 +53,10 @@ No coding required. No documentation needed. Just describe what you want.
 - LLM network requests run in a background worker; viewport input passes through.
 - Press Escape while waiting to discard the request. This does not abort the
   underlying HTTP call; late replies are ignored and the configured timeout applies.
+- If the selection, active object, view layer, mode, or selected/active object
+  transforms change while waiting, the response is kept for review instead of
+  running automatically. Other scene changes are not tracked; review generated
+  code before executing it.
 - Preview mode and manual execution remain available. Validation and Blender code
   execution run on the main thread and can still block for expensive scripts.
 - Restart Blender after replacing addon Python files to ensure the new code loads.

@@ -40,6 +40,21 @@ class QuickActions(list):
         del self[index]
 
 
+class SceneObject:
+    def __init__(self):
+        self.location = [0, 0, 0]
+        self.rotation_euler = [0, 0, 0]
+        self.rotation_quaternion = [1, 0, 0, 0]
+        self.rotation_axis_angle = [0, 0, 1, 0]
+        self.rotation_mode = "XYZ"
+        self.scale = [1, 1, 1]
+        self.delta_location = [0, 0, 0]
+        self.delta_rotation_euler = [0, 0, 0]
+        self.delta_rotation_quaternion = [1, 0, 0, 0]
+        self.delta_scale = [1, 1, 1]
+        self.matrix_world = [[1, 0], [0, 1]]
+
+
 class AsyncOperatorTests(unittest.TestCase):
     def setUp(self):
         self.main_thread = threading.get_ident()
@@ -92,6 +107,7 @@ class AsyncOperatorTests(unittest.TestCase):
         )
         self.context = SimpleNamespace(
             scene=self.scene, window=object(), window_manager=self.wm,
+            view_layer=object(), mode="OBJECT", active_object=None, selected_objects=[],
             preferences=SimpleNamespace(
                 addons={"test_addon": SimpleNamespace(preferences=SimpleNamespace(
                     quick_actions=QuickActions(), quick_actions_initialized=False,
@@ -162,8 +178,10 @@ class AsyncOperatorTests(unittest.TestCase):
         self.scene.llm_show_code = True
         operator = self.start_request()
         self.wait_for_result(operator)
+        self.scene.llm_show_code = False
         self.assertEqual(operator.modal(self.context, self.timer_event), {'FINISHED'})
         self.executor.execute_code.assert_not_called()
+        self.assertTrue(self.scene.llm_show_code)
         self.assertTrue(self.scene.llm_response)
         self.assertEqual(
             self.ops.LLM_OT_ExecuteCode().execute(self.context), {'FINISHED'}
@@ -171,6 +189,70 @@ class AsyncOperatorTests(unittest.TestCase):
         self.executor.execute_code.assert_called_once_with(
             self.scene.llm_response, self.context
         )
+
+    def test_changed_context_requires_review(self):
+        def change_selection(context, first, second):
+            context.selected_objects = [second]
+            context.active_object = second
+
+        def delete_object(context, first, second):
+            context.selected_objects = []
+            context.active_object = None
+
+        changes = {
+            "selection": change_selection,
+            "selection only": lambda context, first, second: context.selected_objects.append(second),
+            "deletion": delete_object,
+            "active object": lambda context, first, second: setattr(context, "active_object", second),
+            "view layer": lambda context, first, second: setattr(context, "view_layer", object()),
+            "mode": lambda context, first, second: setattr(context, "mode", "EDIT_MESH"),
+            "location": lambda context, first, second: first.location.__setitem__(0, 2),
+            "rotation": lambda context, first, second: first.rotation_euler.__setitem__(1, 1),
+            "scale": lambda context, first, second: first.scale.__setitem__(2, 2),
+            "delta transform": lambda context, first, second: first.delta_location.__setitem__(0, 1),
+            "world transform": lambda context, first, second: first.matrix_world[0].__setitem__(1, 1),
+        }
+        for name, change in changes.items():
+            with self.subTest(change=name):
+                first, second = SceneObject(), SceneObject()
+                self.context.selected_objects = [first]
+                self.context.active_object = first
+                self.context.view_layer = object()
+                self.context.mode = "OBJECT"
+                self.scene.llm_show_code = False
+                self.executor.execute_code.reset_mock()
+                operator = self.start_request()
+                self.wait_for_result(operator)
+                change(self.context, first, second)
+                self.assertEqual(operator.modal(self.context, self.timer_event), {'FINISHED'})
+                self.executor.execute_code.assert_not_called()
+                self.assertEqual(self.scene.llm_response, self.client.send_to_llm.return_value)
+                self.assertTrue(self.scene.llm_show_code)
+                self.assertEqual(operator.reports[-1][0], {'WARNING'})
+                self.assertEqual(self.ops.LLM_OT_ExecuteCode().execute(self.context), {'FINISHED'})
+                self.executor.execute_code.assert_called_once()
+
+    def test_unchanged_selection_order_does_not_prevent_execution(self):
+        first, second = SceneObject(), SceneObject()
+        self.context.selected_objects = [first, second]
+        self.context.active_object = first
+        operator = self.start_request()
+        self.wait_for_result(operator)
+        self.context.selected_objects.reverse()
+        self.assertEqual(operator.modal(self.context, self.timer_event), {'FINISHED'})
+        self.executor.execute_code.assert_called_once()
+
+    def test_unavailable_context_requires_review(self):
+        first = SceneObject()
+        self.context.selected_objects = [first]
+        self.context.active_object = first
+        operator = self.start_request()
+        self.wait_for_result(operator)
+        with patch.object(self.ops, "_execution_context", side_effect=ReferenceError):
+            self.assertEqual(operator.modal(self.context, self.timer_event), {'FINISHED'})
+        self.executor.execute_code.assert_not_called()
+        self.assertTrue(self.scene.llm_show_code)
+        self.assertTrue(self.scene.llm_response)
 
     def test_open_response_creates_full_text_copy(self):
         self.scene.llm_response = "\n".join(f"line {i}: " + "x" * 150 for i in range(20))

@@ -243,6 +243,22 @@ def _execute_code(operator, context, code):
     return {'CANCELLED'}
 
 
+def _execution_context(context):
+    selected = frozenset(context.selected_objects)
+    active = context.active_object
+    objects = selected | ({active} if active is not None else set())
+    transforms = frozenset(
+        (obj, tuple(obj.location), tuple(obj.rotation_euler),
+         tuple(obj.rotation_quaternion), tuple(obj.rotation_axis_angle),
+         obj.rotation_mode, tuple(obj.scale),
+         tuple(obj.delta_location), tuple(obj.delta_rotation_euler),
+         tuple(obj.delta_rotation_quaternion), tuple(obj.delta_scale),
+         tuple(tuple(row) for row in obj.matrix_world))
+        for obj in objects
+    )
+    return context.view_layer, context.mode, active, selected, transforms
+
+
 class LLM_OT_SendPrompt(Operator):
     """Generate code without consuming viewport navigation events"""
     bl_idname = "llm.send_prompt"
@@ -287,7 +303,17 @@ class LLM_OT_SendPrompt(Operator):
 
             self._scene.llm_response = code
             if self._show_code:
+                self._scene.llm_show_code = True
                 self.report({'INFO'}, "Code generated. Review it and click Execute Code.")
+                return {'FINISHED'}
+
+            try:
+                context_changed = _execution_context(context) != self._execution_context
+            except Exception:
+                context_changed = True
+            if context_changed:
+                self._scene.llm_show_code = True
+                self.report({'WARNING'}, "Context changed; review code before execution")
                 return {'FINISHED'}
 
             return _execute_code(self, context, code)
@@ -327,6 +353,7 @@ class LLM_OT_SendPrompt(Operator):
                       f"connect/read timeout: {api_config['timeout']} seconds")
             self._scene = scene
             self._show_code = scene.llm_show_code
+            self._execution_context = _execution_context(context)
             self._results = Queue()
             self._window_manager = context.window_manager
             self._timer = self._window_manager.event_timer_add(
