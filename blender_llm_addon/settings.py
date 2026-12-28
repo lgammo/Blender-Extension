@@ -4,8 +4,16 @@ import json
 import os
 from pathlib import Path
 import tempfile
+import threading
+import time
+from contextlib import contextmanager
 
 import bpy
+
+if os.name == 'nt':
+    import msvcrt
+else:
+    import fcntl
 
 
 PROVIDERS = {
@@ -16,11 +24,17 @@ PROVIDERS = {
 }
 MAX_QUICK_ACTION_KEY_LENGTH = 80
 
-_cached_settings = None
+_settings_lock = threading.RLock()
 
 
 class SettingsError(Exception):
     """The addon settings could not be read or saved."""
+
+
+class QuickActionConflict(SettingsError):
+    def __init__(self, current):
+        super().__init__("Quick action changed in another instance")
+        self.current = current
 
 
 def legacy_quick_actions(prompts):
@@ -52,9 +66,6 @@ def _settings_path():
 
 
 def _read_settings():
-    global _cached_settings
-    if _cached_settings is not None:
-        return _cached_settings
     path = _settings_path()
     try:
         with path.open(encoding="utf-8") as file:
@@ -83,14 +94,45 @@ def _read_settings():
         )
     ):
         raise SettingsError("Invalid addon settings: invalid quick actions")
-    _cached_settings = data
     return data
 
 
-def _save_setting(key, value):
-    global _cached_settings
-    data = dict(_read_settings())
-    data[key] = value
+@contextmanager
+def _locked_settings():
+    path = _settings_path().with_suffix(".lock")
+    try:
+        with _settings_lock, path.open("a+b") as lock_file:
+            if os.name == 'nt':
+                lock_file.seek(0, os.SEEK_END)
+                if lock_file.tell() == 0:
+                    lock_file.write(b'\0')
+                    lock_file.flush()
+            deadline = time.monotonic() + 5
+            while True:
+                try:
+                    if os.name == 'nt':
+                        lock_file.seek(0)
+                        msvcrt.locking(lock_file.fileno(), msvcrt.LK_NBLCK, 1)
+                    else:
+                        fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    break
+                except OSError as error:
+                    if time.monotonic() >= deadline:
+                        raise SettingsError("Timed out waiting for addon settings lock") from error
+                    time.sleep(0.05)
+            try:
+                yield
+            finally:
+                if os.name == 'nt':
+                    lock_file.seek(0)
+                    msvcrt.locking(lock_file.fileno(), msvcrt.LK_UNLCK, 1)
+                else:
+                    fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)
+    except OSError as error:
+        raise SettingsError(f"Could not lock addon settings: {error}") from error
+
+
+def _write_settings(data):
     path = _settings_path()
     temp_path = None
     try:
@@ -112,7 +154,13 @@ def _save_setting(key, value):
                 pass
             except OSError as error:
                 raise SettingsError(f"Could not remove temporary addon settings: {error}") from error
-    _cached_settings = data
+
+
+def _save_setting(key, value):
+    with _locked_settings():
+        data = _read_settings()
+        data[key] = value
+        _write_settings(data)
 
 
 def get_provider():
@@ -132,3 +180,19 @@ def get_quick_actions():
 
 def save_quick_actions(actions):
     _save_setting("quick_actions", dict(actions))
+
+
+def update_quick_action(key, value, expected, fallback):
+    with _locked_settings():
+        data = _read_settings()
+        actions = dict(data.get("quick_actions") if data.get("quick_actions") is not None else fallback)
+        current = actions.get(key)
+        if current != expected:
+            raise QuickActionConflict(current)
+        if value is None:
+            actions.pop(key, None)
+        else:
+            actions[key] = value
+        data["quick_actions"] = actions
+        _write_settings(data)
+    return current

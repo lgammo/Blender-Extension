@@ -3,6 +3,7 @@ import json
 import os
 from pathlib import Path
 from queue import Queue
+import subprocess
 import sys
 import tempfile
 import threading
@@ -938,6 +939,132 @@ class AsyncOperatorTests(unittest.TestCase):
         self.assertIn("disk full", save.reports[-1][1])
         self.settings._cached_settings = None
         self.assertEqual(self.ops.quick_actions(self.context), {"Original": "Old prompt"})
+
+    def test_external_settings_changes_are_reloaded_before_provider_save(self):
+        self.settings.save_quick_actions({"First": "Original"})
+        self.assertEqual(self.settings.get_quick_actions(), {"First": "Original"})
+        path = self.settings._settings_path()
+        path.write_text(json.dumps({"quick_actions": {"First": "New", "Second": "Added"}}))
+        self.settings.save_provider("CUSTOM")
+        self.assertEqual(self.settings.get_quick_actions(), {"First": "New", "Second": "Added"})
+        self.assertEqual(json.loads(path.read_text())["provider"], "CUSTOM")
+
+    def test_conflicting_update_preserves_draft_and_offers_choice(self):
+        for remote in (None, "Remote edit"):
+            for apply_mine in (False, True):
+                with self.subTest(remote=remote, apply_mine=apply_mine):
+                    self.settings.save_quick_actions({"Action": "Original", "Other": "Keep"})
+                    load = self.ops.LLM_OT_LoadQuickAction()
+                    load.key = "Action"
+                    self.assertEqual(load.execute(self.context), {'FINISHED'})
+                    panels = load_module("test_addon.panels", "panels.py")
+                    self.wm.invoke_props_dialog = Mock(return_value={'RUNNING_MODAL'})
+                    editor = panels.LLM_OT_EditPrompt()
+                    self.assertEqual(editor.invoke(self.context, None), {'RUNNING_MODAL'})
+                    self.scene.llm_prompt_draft = "My edit"
+                    self.settings.update_quick_action("Action", remote, "Original", {})
+                    save = self.ops.LLM_OT_SaveExpandedPromptAsQuickAction()
+                    self.assertEqual(save.execute(self.context), {'RUNNING_MODAL'})
+                    self.assertEqual(self.scene.llm_prompt_draft, "My edit")
+                    self.assertEqual(self.settings.get_quick_actions().get("Action"), remote)
+                    save.layout = Mock()
+                    save.draw(self.context)
+                    self.assertTrue(any("Deleted" in call.kwargs.get("text", "")
+                                        for call in save.layout.label.call_args_list) if remote is None
+                                    else any("Remote edit" in call.kwargs.get("text", "")
+                                             for call in save.layout.label.call_args_list))
+                    if apply_mine:
+                        self.assertEqual(save.execute(self.context), {'FINISHED'})
+                        self.assertEqual(self.settings.get_quick_actions()["Action"], "My edit")
+                        self.assertEqual(self.scene.llm_prompt, "My edit")
+                    else:
+                        self.assertEqual(self.settings.get_quick_actions().get("Action"), remote)
+                    self.assertEqual(self.settings.get_quick_actions()["Other"], "Keep")
+
+    def test_conflict_confirmation_rechecks_for_further_changes(self):
+        self.settings.save_quick_actions({"Action": "Original"})
+        load = self.ops.LLM_OT_LoadQuickAction()
+        load.key = "Action"
+        self.assertEqual(load.execute(self.context), {'FINISHED'})
+        self.scene.llm_prompt = "Mine"
+        self.settings.update_quick_action("Action", "Remote", "Original", {})
+        self.wm.invoke_props_dialog = Mock(return_value={'RUNNING_MODAL'})
+        save = self.ops.LLM_OT_SavePromptAsQuickAction()
+        self.assertEqual(save.execute(self.context), {'RUNNING_MODAL'})
+        self.settings.update_quick_action("Action", "Newer", "Remote", {})
+        self.assertEqual(save.execute(self.context), {'CANCELLED'})
+        self.assertEqual(self.settings.get_quick_actions()["Action"], "Newer")
+        self.assertEqual(self.scene.llm_prompt, "Mine")
+
+    def test_conflict_for_action_created_after_opening_editor(self):
+        self.settings.save_quick_actions({})
+        panels = load_module("test_addon.panels", "panels.py")
+        self.wm.invoke_props_dialog = Mock(return_value={'RUNNING_MODAL'})
+        self.assertEqual(panels.LLM_OT_EditPrompt().invoke(self.context, None), {'RUNNING_MODAL'})
+        self.scene.llm_quick_action_key_draft = "New"
+        self.scene.llm_prompt_draft = "Mine"
+        self.settings.update_quick_action("New", "Remote", None, {})
+        save = self.ops.LLM_OT_SaveExpandedPromptAsQuickAction()
+        self.assertEqual(save.execute(self.context), {'RUNNING_MODAL'})
+        self.assertEqual(self.settings.get_quick_actions()["New"], "Remote")
+        self.assertEqual(self.scene.llm_prompt_draft, "Mine")
+
+    def test_expanded_delete_checks_the_loaded_version(self):
+        self.settings.save_quick_actions({"Action": "Original"})
+        load = self.ops.LLM_OT_LoadQuickAction()
+        load.key = "Action"
+        self.assertEqual(load.execute(self.context), {'FINISHED'})
+        panels = load_module("test_addon.panels", "panels.py")
+        self.wm.invoke_props_dialog = Mock(return_value={'RUNNING_MODAL'})
+        self.assertEqual(panels.LLM_OT_EditPrompt().invoke(self.context, None), {'RUNNING_MODAL'})
+        self.settings.update_quick_action("Action", "Remote", "Original", {})
+        remove = self.ops.LLM_OT_RemoveExpandedQuickAction()
+        self.assertEqual(remove.invoke(self.context, None), {'RUNNING_MODAL'})
+        self.assertEqual(remove.execute(self.context), {'RUNNING_MODAL'})
+        self.assertEqual(self.settings.get_quick_actions()["Action"], "Remote")
+        self.assertEqual(remove.execute(self.context), {'FINISHED'})
+        self.assertNotIn("Action", self.settings.get_quick_actions())
+
+    def test_delete_conflict_allows_cancel_or_delete_updated_action(self):
+        for apply_mine in (False, True):
+            with self.subTest(apply_mine=apply_mine):
+                self.settings.save_quick_actions({"Action": "Original"})
+                remove = self.ops.LLM_OT_RemoveQuickAction()
+                remove.key, remove.expected = "Action", "Original"
+                self.settings.update_quick_action("Action", "Remote edit", "Original", {})
+                self.wm.invoke_props_dialog = Mock(return_value={'RUNNING_MODAL'})
+                self.assertEqual(remove.execute(self.context), {'RUNNING_MODAL'})
+                self.assertEqual(self.settings.get_quick_actions()["Action"], "Remote edit")
+                if apply_mine:
+                    self.assertEqual(remove.execute(self.context), {'FINISHED'})
+                    self.assertNotIn("Action", self.settings.get_quick_actions())
+
+    def test_parallel_processes_preserve_distinct_settings_updates(self):
+        code = """
+import importlib.util, sys, types
+bpy = types.ModuleType("bpy")
+bpy.utils = types.SimpleNamespace(user_resource=lambda *args, **kwargs: sys.argv[2])
+sys.modules["bpy"] = bpy
+spec = importlib.util.spec_from_file_location("settings", sys.argv[1])
+settings = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(settings)
+for index in range(25):
+    settings.update_quick_action(f"{sys.argv[3]}-{index}", "value", None, {})
+    settings.save_provider("CUSTOM")
+"""
+        directory = str(self.settings._settings_path().parent)
+        processes = [
+            subprocess.Popen(
+                [sys.executable, "-c", code, str(ADDON / "settings.py"), directory, name],
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+            )
+            for name in ("first", "second")
+        ]
+        for process in processes:
+            stdout, stderr = process.communicate(timeout=20)
+            self.assertEqual(process.returncode, 0, stdout + stderr)
+        self.assertEqual(len(self.settings.get_quick_actions()), 50)
+        self.assertEqual(self.settings.get_provider(), "CUSTOM")
 
     def test_clear_prompt_also_clears_quick_action_key(self):
         self.settings.save_quick_actions({"Existing key": "Saved prompt"})

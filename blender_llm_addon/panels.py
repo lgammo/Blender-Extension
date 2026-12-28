@@ -122,6 +122,11 @@ class LLM_OT_EditPrompt(Operator):
     bl_options = {'INTERNAL'}
 
     def invoke(self, context, event):
+        try:
+            operators.begin_quick_action_edit(context)
+        except settings.SettingsError as error:
+            self.report({'ERROR'}, str(error))
+            return {'CANCELLED'}
         context.scene.llm_prompt_draft = context.scene.llm_prompt
         context.scene.llm_quick_action_key_draft = context.scene.llm_quick_action_key
         if bpy.app.version >= (4, 5, 0):
@@ -214,6 +219,7 @@ class LLM_MT_RemoveQuickAction(Menu):
         for key in actions:
             op = self.layout.operator("llm.remove_quick_action", text=key)
             op.key = key
+            op.expected = actions[key]
 
 
 class LLM_OT_ShowHelp(Operator):

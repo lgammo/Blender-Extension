@@ -149,6 +149,11 @@ multiple distinct keys. Use **−** to remove an action. Existing prompt-only ac
 receive generated keys on upgrade. Clearing the prompt also clears its key.
 Quick actions and the selected API provider are saved immediately in Blender's configuration
 directory, independently of Blender's automatic preference-saving setting.
+When another Blender instance changes or deletes an action you are editing, a
+conflict dialog shows the saved and local versions. Choose **Apply Mine** to
+replace the saved version (or restore a deleted action), or **Cancel** to keep
+the saved version and your draft. If the saved version changes again, retry and
+review the new conflict. Other Quick Actions and provider changes are preserved.
 
 Select **Generated Code** in the LLM sidebar to open the complete latest response
 in a separate, resizable Text Editor window with scrolling, leaving your current

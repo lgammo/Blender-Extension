@@ -222,6 +222,11 @@ def register():
         default="",
     )
 
+    bpy.types.Scene.llm_quick_action_baseline = StringProperty(
+        default="",
+        options={'HIDDEN', 'SKIP_SAVE'},
+    )
+
     bpy.types.Scene.llm_prompt_draft = StringProperty(
         name="Expanded Prompt",
         description="Draft for the expanded prompt editor",
@@ -271,6 +276,7 @@ def unregister():
     del bpy.types.Scene.llm_response
     del bpy.types.Scene.llm_quick_action_key_draft
     del bpy.types.Scene.llm_prompt_draft
+    del bpy.types.Scene.llm_quick_action_baseline
     del bpy.types.Scene.llm_quick_action_key
     del bpy.types.Scene.llm_prompt
     

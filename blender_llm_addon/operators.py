@@ -4,6 +4,7 @@ Network requests run in a worker; Blender operations stay on the main thread.
 Author: Suryansh (https://github.com/suryansh00001)
 """
 
+import json
 import re
 import threading
 import traceback
@@ -16,6 +17,7 @@ from . import llm_client, executor, config, settings
 
 
 _active_operator = None
+_MISSING = object()
 RESPONSE_TEXT_TAG = "llm_generated_response"
 
 DEFAULT_QUICK_ACTIONS = (
@@ -37,6 +39,23 @@ def quick_actions(context):
     if prefs is None or not prefs.quick_actions_initialized:
         return settings.legacy_quick_actions(DEFAULT_QUICK_ACTIONS)
     return settings.legacy_quick_actions(action.prompt for action in prefs.quick_actions)
+
+
+def begin_quick_action_edit(context):
+    scene = context.scene
+    if not getattr(scene, "llm_quick_action_baseline", ""):
+        scene.llm_quick_action_baseline = json.dumps(quick_actions(context))
+
+
+def _action_baseline(context, key, actions):
+    stored = getattr(context.scene, "llm_quick_action_baseline", "")
+    return json.loads(stored).get(key) if stored else actions.get(key)
+
+
+def _remember_action(context, key, value, actions):
+    baseline = json.loads(getattr(context.scene, "llm_quick_action_baseline", "") or json.dumps(actions))
+    baseline[key] = value
+    context.scene.llm_quick_action_baseline = json.dumps(baseline)
 
 
 def api_provider(context):
@@ -62,7 +81,48 @@ class LLM_OT_SetProvider(Operator):
         return {'FINISHED'}
 
 
-def _save_quick_action(operator, context, key, prompt):
+def _resolve_quick_action(operator, context, key, prompt, expected, actions, expanded=False):
+    try:
+        settings.update_quick_action(key, prompt, expected, actions)
+    except settings.QuickActionConflict as conflict:
+        if getattr(operator, "_resolving_conflict", False):
+            operator.report({'WARNING'}, "Quick action changed again; retry and review")
+            return {'CANCELLED'}
+        operator._conflict = (key, prompt, conflict.current, actions, expanded)
+        operator._resolving_conflict = True
+        if bpy.app.version >= (4, 5, 0):
+            return context.window_manager.invoke_props_dialog(
+                operator, width=500, confirm_text="Apply Mine"
+            )
+        return context.window_manager.invoke_props_dialog(operator, width=500)
+    except settings.SettingsError as error:
+        operator.report({'ERROR'}, str(error))
+        return {'CANCELLED'}
+    _remember_action(context, key, prompt, actions)
+    if expanded and prompt is not None:
+        context.scene.llm_quick_action_key = key
+        context.scene.llm_prompt = prompt
+    operator.report({'INFO'}, "Quick action removed" if prompt is None else "Quick action saved")
+    return {'FINISHED'}
+
+
+class _QuickActionConflictDialog:
+    def draw(self, context):
+        key, prompt, current, _, _ = self._conflict
+        self.layout.label(text="Quick Action changed in another Blender instance", icon='ERROR')
+        self.layout.label(text=f"Key: {key}")
+        self.layout.label(text="Current: " + ("Deleted" if current is None else current[:120]))
+        self.layout.label(text="Mine: " + ("Delete" if prompt is None else prompt[:120]))
+        self.layout.label(text="Apply Mine replaces the current version; Cancel keeps it.")
+
+    def _apply_conflict(self, context):
+        key, prompt, current, actions, expanded = self._conflict
+        return _resolve_quick_action(self, context, key, prompt, current, actions, expanded)
+
+
+def _save_quick_action(operator, context, key, prompt, expanded=False):
+    if getattr(operator, "_resolving_conflict", False):
+        return operator._apply_conflict(context)
     prefs = _quick_action_preferences(context)
     if prefs is None:
         operator.report({'ERROR'}, "Enable the addon to save quick actions")
@@ -80,20 +140,20 @@ def _save_quick_action(operator, context, key, prompt):
         return {'CANCELLED'}
     try:
         actions = quick_actions(context)
-        if actions.get(key) == prompt:
+        expected = _action_baseline(context, key, actions)
+        if expected == prompt and actions.get(key) == prompt:
+            if expanded:
+                context.scene.llm_quick_action_key = key
+                context.scene.llm_prompt = prompt
             operator.report({'INFO'}, "Quick action is unchanged")
             return {'FINISHED'}
-        updated = key in actions
-        actions[key] = prompt
-        settings.save_quick_actions(actions)
     except settings.SettingsError as error:
         operator.report({'ERROR'}, str(error))
         return {'CANCELLED'}
-    operator.report({'INFO'}, "Quick action updated" if updated else "Quick action added")
-    return {'FINISHED'}
+    return _resolve_quick_action(operator, context, key, prompt, expected, actions, expanded)
 
 
-class LLM_OT_SavePromptAsQuickAction(Operator):
+class LLM_OT_SavePromptAsQuickAction(_QuickActionConflictDialog, Operator):
     """Save the current prompt as a quick action"""
     bl_idname = "llm.save_prompt_as_quick_action"
     bl_label = "Save Prompt as Quick Action"
@@ -105,7 +165,7 @@ class LLM_OT_SavePromptAsQuickAction(Operator):
         )
 
 
-class LLM_OT_SaveExpandedPromptAsQuickAction(Operator):
+class LLM_OT_SaveExpandedPromptAsQuickAction(_QuickActionConflictDialog, Operator):
     """Save the expanded prompt as a quick action"""
     bl_idname = "llm.save_expanded_prompt_as_quick_action"
     bl_label = "Save Prompt as Quick Action"
@@ -113,13 +173,9 @@ class LLM_OT_SaveExpandedPromptAsQuickAction(Operator):
 
     def execute(self, context):
         scene = context.scene
-        result = _save_quick_action(
-            self, context, scene.llm_quick_action_key_draft, scene.llm_prompt_draft
+        return _save_quick_action(
+            self, context, scene.llm_quick_action_key_draft, scene.llm_prompt_draft, expanded=True
         )
-        if result == {'FINISHED'}:
-            scene.llm_quick_action_key = scene.llm_quick_action_key_draft
-            scene.llm_prompt = scene.llm_prompt_draft
-        return result
 
 
 class LLM_OT_LoadQuickAction(Operator):
@@ -141,41 +197,44 @@ class LLM_OT_LoadQuickAction(Operator):
             return {'CANCELLED'}
         context.scene.llm_quick_action_key = self.key
         context.scene.llm_prompt = actions[self.key]
+        context.scene.llm_quick_action_baseline = json.dumps(actions)
         self.report({'INFO'}, "Quick action loaded into prompt")
         return {'FINISHED'}
 
 
-def _remove_quick_action(operator, context, key):
+def _remove_quick_action(operator, context, key, expected=_MISSING):
+    if getattr(operator, "_resolving_conflict", False):
+        return operator._apply_conflict(context)
     if _quick_action_preferences(context) is None:
         operator.report({'ERROR'}, "Enable the addon to save quick actions")
         return {'CANCELLED'}
     try:
         actions = quick_actions(context)
+        if expected is _MISSING:
+            expected = actions.get(key)
         if key not in actions:
             operator.report({'WARNING'}, "Quick action no longer exists")
             return {'CANCELLED'}
-        del actions[key]
-        settings.save_quick_actions(actions)
     except settings.SettingsError as error:
         operator.report({'ERROR'}, str(error))
         return {'CANCELLED'}
-    operator.report({'INFO'}, "Quick action removed")
-    return {'FINISHED'}
+    return _resolve_quick_action(operator, context, key, None, expected, actions)
 
 
-class LLM_OT_RemoveQuickAction(Operator):
+class LLM_OT_RemoveQuickAction(_QuickActionConflictDialog, Operator):
     """Remove a saved quick action"""
     bl_idname = "llm.remove_quick_action"
     bl_label = "Remove Quick Action"
     bl_options = {'INTERNAL'}
 
     key: StringProperty(options={'HIDDEN', 'SKIP_SAVE'})
+    expected: StringProperty(options={'HIDDEN', 'SKIP_SAVE'})
 
     def execute(self, context):
-        return _remove_quick_action(self, context, self.key)
+        return _remove_quick_action(self, context, self.key, getattr(self, "expected", "") or _MISSING)
 
 
-class LLM_OT_RemoveExpandedQuickAction(Operator):
+class LLM_OT_RemoveExpandedQuickAction(_QuickActionConflictDialog, Operator):
     """Delete the Quick Action identified by the expanded editor's key"""
     bl_idname = "llm.remove_expanded_quick_action"
     bl_label = "Delete Quick Action"
@@ -192,7 +251,9 @@ class LLM_OT_RemoveExpandedQuickAction(Operator):
             self.report({'ERROR'}, "Enable the addon to save quick actions")
             return {'CANCELLED'}
         try:
-            if self.key not in quick_actions(context):
+            actions = quick_actions(context)
+            self._expected = _action_baseline(context, self.key, actions)
+            if self._expected is None and self.key not in actions:
                 self.report({'WARNING'}, "Quick action does not exist")
                 return {'CANCELLED'}
         except settings.SettingsError as error:
@@ -205,11 +266,14 @@ class LLM_OT_RemoveExpandedQuickAction(Operator):
         return context.window_manager.invoke_props_dialog(self, width=500)
 
     def draw(self, context):
-        self.layout.label(text="Delete this saved Quick Action?", icon='ERROR')
-        self.layout.label(text=self.key)
+        if getattr(self, "_resolving_conflict", False):
+            super().draw(context)
+        else:
+            self.layout.label(text="Delete this saved Quick Action?", icon='ERROR')
+            self.layout.label(text=self.key)
 
     def execute(self, context):
-        return _remove_quick_action(self, context, self.key)
+        return _remove_quick_action(self, context, self.key, getattr(self, "_expected", _MISSING))
 
 
 def _generate_code(results, prompt, provider, api_config):
@@ -426,6 +490,7 @@ class LLM_OT_ClearPrompt(Operator):
     def execute(self, context):
         context.scene.llm_prompt = ""
         context.scene.llm_quick_action_key = ""
+        context.scene.llm_quick_action_baseline = ""
         return {'FINISHED'}
 
 
