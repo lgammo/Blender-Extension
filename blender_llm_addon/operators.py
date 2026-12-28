@@ -383,7 +383,7 @@ class LLM_OT_SendPrompt(Operator):
                 return {'CANCELLED'}
 
             self._scene.llm_response = code
-            if self._show_code:
+            if self._show_code or self._scene.llm_show_code:
                 self._scene.llm_show_code = True
                 self.report({'INFO'}, "Code generated. Review it and click Execute Code.")
                 return {'FINISHED'}
