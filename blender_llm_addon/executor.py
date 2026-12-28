@@ -61,6 +61,16 @@ DANGEROUS_PATTERNS = [
     r'\.spawn\(',  # Process spawning
 ]
 
+REMOVABLE_DATA_COLLECTIONS = {
+    'actions', 'armatures', 'brushes', 'cameras', 'collections', 'curves',
+    'fonts', 'grease_pencils', 'hair_curves', 'images', 'lattices', 'libraries',
+    'lights', 'linestyles', 'masks', 'materials', 'meshes', 'metaballs',
+    'movieclips', 'node_groups', 'objects', 'paint_curves', 'palettes',
+    'particles', 'pointclouds', 'scenes', 'screens', 'shape_keys', 'sounds',
+    'speakers', 'texts', 'textures', 'volumes', 'window_managers',
+    'workspaces', 'worlds',
+}
+
 
 # ============================================================================
 # Code Validation
@@ -144,9 +154,9 @@ def _get_attribute_chain(node: ast.Attribute) -> list:
         current = current.value
     
     # Add the base name if it's a Name node
-    if isinstance(current, ast.Name):
-        chain.insert(0, current.id)
-    
+    if not isinstance(current, ast.Name):
+        return []
+    chain.insert(0, current.id)
     return chain
 
 
@@ -161,7 +171,47 @@ def _analyze_ast(tree: ast.AST, code: str) -> None:
     Raises:
         CodeValidationError: If unsafe operations found
     """
-    for node in ast.walk(tree):
+    nodes = list(ast.walk(tree))
+    has_removal = any(
+        isinstance(node, ast.Attribute) and node.attr == 'remove'
+        for node in nodes
+    )
+    for node in nodes:
+        if has_removal:
+            binds_bpy = (
+                isinstance(node, ast.Name) and node.id == 'bpy'
+                and isinstance(node.ctx, (ast.Store, ast.Del))
+                or isinstance(node, ast.arg) and node.arg == 'bpy'
+                or isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
+                and node.name == 'bpy'
+                or isinstance(node, ast.ExceptHandler) and node.name == 'bpy'
+                or isinstance(node, ast.alias) and (
+                    node.asname == 'bpy' and node.name != 'bpy'
+                    or node.name == '*'
+                )
+                or isinstance(node, ast.ImportFrom) and any(
+                    (alias.asname or alias.name) == 'bpy' for alias in node.names
+                )
+                or isinstance(node, getattr(ast, 'MatchAs', ())) and node.name == 'bpy'
+                or isinstance(node, getattr(ast, 'MatchStar', ())) and node.name == 'bpy'
+                or isinstance(node, getattr(ast, 'MatchMapping', ())) and node.rest == 'bpy'
+                or isinstance(node, ast.Attribute)
+                and isinstance(node.ctx, (ast.Store, ast.Del))
+                and _get_attribute_chain(node)[:2] == ['bpy', 'data']
+            )
+            if binds_bpy:
+                raise CodeValidationError(
+                    f"Cannot rebind 'bpy' when using remove at line {node.lineno}"
+                )
+            if (
+                isinstance(node, ast.Name)
+                and isinstance(node.ctx, ast.Load)
+                and node.id in {'globals', 'locals', 'vars', 'setattr', 'delattr'}
+            ):
+                raise CodeValidationError(
+                    f"Cannot use '{node.id}' when using remove at line {node.lineno}"
+                )
+
         # Check imports
         if isinstance(node, ast.Import):
             for alias in node.names:
@@ -191,18 +241,14 @@ def _analyze_ast(tree: ast.AST, code: str) -> None:
                 'unlink', 'mkdir', 'makedirs', 'chdir',
             }
             
-            # Special handling for 'remove' - it's safe in Blender contexts but dangerous in OS contexts
+            # Only explicit Blender data collections are supported for removal.
             if attr_name == 'remove':
-                # Get the full attribute chain to determine context
-                # e.g., bpy.data.objects.remove -> ['bpy', 'data', 'objects', 'remove']
                 attr_chain = _get_attribute_chain(node)
-                
-                # Allow .remove() only in safe Blender API contexts
-                if attr_chain and attr_chain[0] in ('bpy', 'bmesh', 'mathutils', 'gpu'):
-                    # Safe Blender context - allow it
-                    pass
-                else:
-                    # Potentially unsafe context (os.path.remove, etc.) - block it
+                if not (
+                    len(attr_chain) == 4
+                    and attr_chain[:2] == ['bpy', 'data']
+                    and attr_chain[2] in REMOVABLE_DATA_COLLECTIONS
+                ):
                     raise CodeValidationError(
                         f"Blocked attribute access '{attr_name}' at line {node.lineno} "
                         f"(use an explicit Blender API path, such as "

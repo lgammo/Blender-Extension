@@ -212,13 +212,15 @@ indentation remain visible.
 
 ## Security & Safety
 
-This addon is designed with security-first principles:
+The validator blocks some unsafe patterns, but it is **not a security sandbox**.
+Generated Python has access to Blender's API and can bypass these checks,
+including accessing files. Only execute code you trust, and review it in preview
+mode before execution.
 
-### What's Blocked
-- **File System:** Cannot read/write files (blocks `os`, `open`, `shutil`, `pathlib`)
-- **Network:** Cannot make HTTP requests (blocks `requests`, `urllib`, `socket`)
-- **System:** Cannot execute shell commands (blocks `subprocess`, `sys`)
-- **Code Execution:** Cannot use `eval()`, `exec()`, or dynamic imports
+### Validation Checks
+- Blocks imports such as `os`, `shutil`, `requests`, and `subprocess`
+- Blocks direct calls to built-ins such as `open()`, `eval()`, and `exec()`
+- Restricts `.remove` access to explicit Blender data collection paths
 
 ### What's Allowed
 - **Blender API:** Full access to `bpy`, `mathutils`, `bmesh`
@@ -230,7 +232,7 @@ This addon is designed with security-first principles:
 ### Security Layers
 1. **AST Validation** - Code is parsed and analyzed before execution
 2. **Import Restrictions** - Only safe modules can be imported
-3. **Safe Namespace** - Restricted builtins and globals
+3. **Restricted Namespace** - Filters some builtins and globals
 4. **Preview Mode** - Review code before execution (recommended)
 
 **⚠️ User Responsibility:** Always use preview mode when testing new commands. Back up important projects before experimenting.

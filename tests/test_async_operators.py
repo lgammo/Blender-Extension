@@ -1174,6 +1174,45 @@ class AsyncOperatorTests(unittest.TestCase):
         with self.assertRaises(executor.CodeValidationError):
             executor.validate_code("import os\nos.remove('file')")
 
+    def test_remove_validation_restricts_paths_and_rebinding(self):
+        executor = load_module("test_addon.executor", "executor.py")
+        for code in (
+            "import bpy\nbpy.data.objects.remove(obj, do_unlink=True)",
+            "bpy.data.meshes.remove(mesh)",
+            "bpy.data.materials.remove(material)",
+        ):
+            with self.subTest(code=code):
+                executor.validate_code(code)
+
+        removal = "bpy.data.objects.remove(obj)"
+        blocked = [
+            "bpy.path._os.remove('file')",
+            "bpy.data.not_a_collection.remove('file')",
+            "bmesh.path.remove('file')",
+            "bpy.data.objects[0].remove('file')",
+            "factory().bpy.data.objects.remove('file')",
+            "bpy = other\n" + removal,
+            "bpy.data.objects = other\n" + removal,
+            "bpy.data = other\n" + removal,
+            "globals()['bpy'] = other\n" + removal,
+            "setattr(bpy, 'data', other)\n" + removal,
+            "import math as bpy\n" + removal,
+            "import bpy.path as bpy\n" + removal,
+            "from mathutils import bpy\n" + removal,
+            "from bpy import *\n" + removal,
+            "def f(bpy):\n    " + removal,
+            "def bpy():\n    pass\n" + removal,
+            "try:\n    pass\nexcept Exception as bpy:\n    pass\n" + removal,
+            "for bpy in items:\n    " + removal,
+            "(bpy := other)\n" + removal,
+        ]
+        if sys.version_info >= (3, 10):
+            blocked.append("match other:\n    case {'data': bpy}:\n        " + removal)
+        for code in blocked:
+            with self.subTest(code=code):
+                with self.assertRaises(executor.CodeValidationError):
+                    executor.validate_code(code)
+
     def test_client_snapshot_does_not_read_blender_preferences(self):
         self.config.DEBUG_MODE = True
         self.config.APIProvider = SimpleNamespace(
