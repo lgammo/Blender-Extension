@@ -6,6 +6,7 @@ Author: Suryansh (https://github.com/suryansh00001)"""
 import bpy
 from bpy.types import Menu, Operator, Panel
 from . import operators, settings
+from .version import VERSION
 
 
 # ============================================================================
@@ -80,6 +81,7 @@ class LLM_PT_MainPanel(Panel):
 
         layout.separator()
         layout.operator("llm.show_help", text="Help & Examples", icon='HELP')
+        layout.label(text=f"Version {VERSION}")
 
 
     def _draw_quick_actions(self, layout):

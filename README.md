@@ -99,6 +99,46 @@ git clone https://github.com/suryansh00001/Blender-Extension.git
 
 Or download `blender_llm_addon.zip` from releases.
 
+To regenerate the install archive after changing addon files, run this from
+the repository root:
+
+```bash
+bash scripts/build_zip.sh
+```
+
+The wrapper prefers `python3` and falls back to `python`; set `PYTHON` to use
+a specific interpreter. You can also run `python scripts/build_zip.py` directly.
+This builds `blender_llm_addon-X.Y.Z.zip` and copies it to
+`blender_llm_addon.zip`; `-h` shows help. The SemVer value in
+`blender_llm_addon/VERSION` is included in the addon and shown in its LLM panel.
+You can rebuild a version until it is tagged; after that, bump `VERSION` before
+building changed addon files.
+
+Each ZIP includes `blender_llm_addon/BUILD_INFO`, which records the commit ID,
+branch, whether the repository was clean or dirty, and the builder's Git
+`user.name` and computer login name. Anyone you share the ZIP with can see these.
+Files that Git ignores, such as `.env` or `config.local.py`, are never packaged,
+so building requires Git and a repository checkout.
+
+```bash
+bash scripts/build_zip.sh --dry-run              # show the version to be built
+bash scripts/build_zip.sh --bump patch           # major, minor, or patch
+bash scripts/build_zip.sh --bump 0.2.0           # or an exact version
+bash scripts/build_zip.sh --bump minor --dry-run # preview a bump
+```
+
+To create a release, start with a clean working tree and run:
+
+```bash
+bash scripts/release.sh                # asks whether to bump, and by how much
+bash scripts/release.sh --bump minor   # major, minor, or patch
+bash scripts/release.sh --no-bump      # release the current VERSION
+```
+
+The script commits `VERSION` (if bumped), builds the ZIPs, commits
+`blender_llm_addon.zip`, and creates an annotated `vX.Y.Z` tag. `BUILD_INFO`
+names the commit before the archive commit. It does not push.
+
 **3. Install in Blender**
 
 1. Open Blender

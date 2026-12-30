@@ -1,13 +1,15 @@
 """Blender LLM Assistant - AI-powered code generation for Blender
 
 Author: Suryansh (https://github.com/suryansh00001)
-License: MIT | Version: 1.0.0
+License: MIT | Version: See VERSION
 """
+
+from .version import VERSION_TUPLE
 
 bl_info = {
     "name": "Blender LLM Assistant",
     "author": "Suryansh",
-    "version": (1, 0, 0),
+    "version": VERSION_TUPLE,
     "blender": (3, 0, 0),
     "location": "View3D > Sidebar > LLM",
     "description": "AI-powered assistant for Blender using LLM",
