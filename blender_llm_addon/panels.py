@@ -311,8 +311,8 @@ class LLM_OT_ShowHelp(Operator):
         
         col = box.column(align=True)
         col.label(text="AI-generated code is validated")
-        col.label(text="File/network access blocked")
-        col.label(text="Only Blender operations allowed")
+        col.label(text="Validation is not a security sandbox")
+        col.label(text="Only execute code you trust")
         col.label(text="Review code in preview mode")
         col.label(text="Save your work before use")
 
