@@ -49,6 +49,21 @@ No coding required. No documentation needed. Just describe what you want.
 
 ## Features
 
+**Responsive requests**
+- LLM network requests run in a background worker; viewport input passes through.
+- Press Escape while waiting to discard the request. This does not abort the
+  underlying HTTP call; late replies are ignored and the configured timeout applies.
+- If the selection, active object, view layer, mode, or selected/active object
+  transforms change while waiting, the response is kept for review instead of
+  running automatically. Other scene changes are not tracked; review generated
+  code before executing it.
+- Preview mode and manual execution remain available. Validation and Blender code
+  execution run on the main thread and can still block for expensive scripts.
+- Restart Blender after replacing addon Python files to ensure the new code loads.
+- Earlier timer-test and async-job notes are preserved in
+  `archive\misplaced-home-2026-12-23`; they contain superseded or incorrect
+  instructions and should not be used to install or run the addon.
+
 **Multi-AI Support**  
 OpenAI GPT-4 • Anthropic Claude • Google Gemini • Custom APIs
 
@@ -84,6 +99,46 @@ git clone https://github.com/suryansh00001/Blender-Extension.git
 
 Or download `blender_llm_addon.zip` from releases.
 
+To regenerate the install archive after changing addon files, run this from
+the repository root:
+
+```bash
+bash scripts/build_zip.sh
+```
+
+The wrapper prefers `python3` and falls back to `python`; set `PYTHON` to use
+a specific interpreter. You can also run `python scripts/build_zip.py` directly.
+This builds `blender_llm_addon-X.Y.Z.zip` and copies it to
+`blender_llm_addon.zip`; `-h` shows help. The SemVer value in
+`blender_llm_addon/VERSION` is included in the addon and shown in its LLM panel.
+You can rebuild a version until it is tagged; after that, bump `VERSION` before
+building changed addon files.
+
+Each ZIP includes `blender_llm_addon/BUILD_INFO`, which records the commit ID,
+branch, whether the repository was clean or dirty, and the builder's Git
+`user.name` and computer login name. Anyone you share the ZIP with can see these.
+Files that Git ignores, such as `.env` or `config.local.py`, are never packaged,
+so building requires Git and a repository checkout.
+
+```bash
+bash scripts/build_zip.sh --dry-run              # show the version to be built
+bash scripts/build_zip.sh --bump patch           # major, minor, or patch
+bash scripts/build_zip.sh --bump 0.2.0           # or an exact version
+bash scripts/build_zip.sh --bump minor --dry-run # preview a bump
+```
+
+To create a release, start with a clean working tree and run:
+
+```bash
+bash scripts/release.sh                # asks whether to bump, and by how much
+bash scripts/release.sh --bump minor   # major, minor, or patch
+bash scripts/release.sh --no-bump      # release the current VERSION
+```
+
+The script commits `VERSION` (if bumped), builds the ZIPs, commits
+`blender_llm_addon.zip`, and creates an annotated `vX.Y.Z` tag. `BUILD_INFO`
+names the commit before the archive commit. It does not push.
+
 **3. Install in Blender**
 
 1. Open Blender
@@ -92,6 +147,10 @@ Or download `blender_llm_addon.zip` from releases.
 4. Enable "Blender LLM Assistant"
 5. Expand addon → Paste your API key
 6. Done!
+
+If upgrading from an installation named `addon`, disable and remove the old
+installation, then enable `blender_llm_addon` and re-enter its API settings.
+Blender stores preferences separately for each addon package name.
 
 ---
 
@@ -103,6 +162,52 @@ Or download `blender_llm_addon.zip` from releases.
 **Step 4:** Type: "Create a red cube"  
 **Step 5:** Click "Generate & Execute"  
 **Step 6:** ✨ Magic!
+
+Select **Help & Examples** to open usage tips and environment-variable
+configuration in a separate dialog. API preferences remain available from the
+main panel.
+
+On Blender 5.2 or newer, the **Prompt** box supports multiple lines; use
+Shift+Enter to insert a line break. Use the expand button beside it to edit in
+a larger dialog. The **New Prompt** button below it clears the main prompt and
+key without deleting saved Quick Actions. In the expanded dialog, **New** clears
+its draft key and prompt without deleting saved Quick Actions. **Delete** removes
+the saved action matching the draft key after confirmation; it leaves the draft
+unchanged. **Close** applies the draft to the prompt, while **Cancel** discards
+unsaved edits; generate or save a Quick Action from the bottom row.
+The preview toggle is in the prompt area and the expanded dialog. Older Blender
+versions retain single-line input because their interface API has no multiline
+textbox; versions without customizable dialog buttons use the default footer.
+
+Choose a Quick Action by key from the dropdown to load its key and prompt into
+the prompt editor. To save the current prompt as a Quick Action, press **+** to
+open the expanded prompt editor, enter a key, and select **Save Prompt as Quick
+Action**. Loading an existing action fills its key in the expanded editor;
+saving with the same key updates that action. Keys are required, are limited to
+80 characters, and are not sent to the LLM. The same prompt can be saved under
+multiple distinct keys. Use **−** to remove an action. Existing prompt-only actions
+receive generated keys on upgrade. Clearing the prompt also clears its key.
+Quick actions and the selected API provider are saved immediately in Blender's configuration
+directory, independently of Blender's automatic preference-saving setting.
+When another Blender instance changes or deletes an action you are editing, a
+conflict dialog previews the saved and local versions. Choose **Apply Mine** (or
+**OK** on older Blender versions) to
+replace the saved version (or restore a deleted action), or **Cancel** to keep
+the saved version and your draft. If the saved version changes again, retry and
+review the new conflict. Other Quick Actions and provider changes are preserved.
+
+Select **Generated Code** in the LLM sidebar to open the complete latest response
+in a separate, resizable Text Editor window with scrolling, leaving your current
+workspace unchanged. The adjacent arrow opens the response actions menu in the
+3D View, where Blender operations can use that context. Each opening creates a
+separate text block; edits there do not change the code used by the addon's
+**Execute** or **Copy** actions. Use **Save Code As** in the Text Editor header
+to save the displayed text, including edits, as a file. Enable **Preview Code
+Before Execution** to review the response before running it.
+
+Use **Copy** to paste plain Python into an editor. Use **Copy for Chat** when
+sharing in a Markdown-aware chat; it adds a code fence so comments and
+indentation remain visible.
 
 ---
 
@@ -149,19 +254,23 @@ Or download `blender_llm_addon.zip` from releases.
 **Common Error Messages:**
 - "Import blocked: os" - This is normal! Security feature blocking unsafe code
 - "Connection timeout" - Check internet connection or try different provider
+- "Request timed out" - Check the API server or increase Timeout in addon
+  preferences. The request is cancelled; no generated code is executed.
 - "Invalid API key" - Verify key is correct and has credits remaining
 
 ---
 
 ## Security & Safety
 
-This addon is designed with security-first principles:
+The validator blocks some unsafe patterns, but it is **not a security sandbox**.
+Generated Python has access to Blender's API and can bypass these checks,
+including accessing files. Only execute code you trust, and review it in preview
+mode before execution.
 
-### What's Blocked
-- **File System:** Cannot read/write files (blocks `os`, `open`, `shutil`, `pathlib`)
-- **Network:** Cannot make HTTP requests (blocks `requests`, `urllib`, `socket`)
-- **System:** Cannot execute shell commands (blocks `subprocess`, `sys`)
-- **Code Execution:** Cannot use `eval()`, `exec()`, or dynamic imports
+### Validation Checks
+- Blocks imports such as `os`, `shutil`, `requests`, and `subprocess`
+- Blocks direct calls to built-ins such as `open()`, `eval()`, and `exec()`
+- Restricts `.remove` access to explicit Blender data collection paths
 
 ### What's Allowed
 - **Blender API:** Full access to `bpy`, `mathutils`, `bmesh`
@@ -173,7 +282,7 @@ This addon is designed with security-first principles:
 ### Security Layers
 1. **AST Validation** - Code is parsed and analyzed before execution
 2. **Import Restrictions** - Only safe modules can be imported
-3. **Safe Namespace** - Restricted builtins and globals
+3. **Restricted Namespace** - Filters some builtins and globals
 4. **Preview Mode** - Review code before execution (recommended)
 
 **⚠️ User Responsibility:** Always use preview mode when testing new commands. Back up important projects before experimenting.
@@ -195,7 +304,15 @@ This addon is designed with security-first principles:
 
 **API Keys:** Store in Blender preferences or environment variables  
 **Preview Mode:** Review code before execution  
-**Models:** Configurable in `addon/config.py`
+**Models and request settings:** Configure in Blender preferences.
+Provider key, model, and endpoint fields take precedence over their environment
+variables when populated. `LLM_TEMPERATURE`, `LLM_MAX_TOKENS`, `LLM_TIMEOUT`,
+and `LLM_DEBUG` override the corresponding request preferences when set.
+Debug logging can include prompts and generated code.
+The timeout applies to connecting and to inactivity while reading a response,
+not the total time a request may take. **Test Configuration** shows the effective
+timeout and debug setting but does not contact the API. To exercise a timeout,
+send an LLM prompt.
 
 **Environment Variables (optional):**
 ```bash
@@ -207,7 +324,7 @@ export ANTHROPIC_API_KEY="sk-ant-your-key"
 ### Project Structure
 
 ```
-addon/
+blender_llm_addon/
 ├── __init__.py          # Registration & preferences
 ├── operators.py         # User actions
 ├── panels.py            # UI interface

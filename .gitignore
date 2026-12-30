@@ -46,3 +46,6 @@ config.local.py
 
 # Logs
 *.log
+
+# Versioned release archives
+blender_llm_addon-*.zip

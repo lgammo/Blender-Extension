@@ -61,6 +61,16 @@ DANGEROUS_PATTERNS = [
     r'\.spawn\(',  # Process spawning
 ]
 
+REMOVABLE_DATA_COLLECTIONS = {
+    'actions', 'armatures', 'brushes', 'cameras', 'collections', 'curves',
+    'fonts', 'grease_pencils', 'hair_curves', 'images', 'lattices', 'libraries',
+    'lights', 'linestyles', 'masks', 'materials', 'meshes', 'metaballs',
+    'movieclips', 'node_groups', 'objects', 'paint_curves', 'palettes',
+    'particles', 'pointclouds', 'scenes', 'screens', 'shape_keys', 'sounds',
+    'speakers', 'texts', 'textures', 'volumes', 'window_managers',
+    'workspaces', 'worlds',
+}
+
 
 # ============================================================================
 # Code Validation
@@ -91,7 +101,7 @@ def validate_code(code: str) -> None:
     # Analyze AST for unsafe operations
     _analyze_ast(tree, code)
     
-    if config.DEBUG_MODE:
+    if config.get_debug():
         print(f"[DEBUG] Code validation passed ({len(code)} chars)")
 
 
@@ -123,6 +133,33 @@ def _check_dangerous_patterns(code: str) -> None:
                 )
 
 
+def _get_attribute_chain(node: ast.Attribute) -> list:
+    """
+    Extract the full attribute chain from an AST node.
+    
+    For example, for 'bpy.data.objects.remove', returns ['bpy', 'data', 'objects', 'remove']
+    
+    Args:
+        node: AST Attribute node
+        
+    Returns:
+        List of attribute names in the chain, or empty list if unable to extract
+    """
+    chain = []
+    current = node
+    
+    # Walk up the attribute chain
+    while isinstance(current, ast.Attribute):
+        chain.insert(0, current.attr)
+        current = current.value
+    
+    # Add the base name if it's a Name node
+    if not isinstance(current, ast.Name):
+        return []
+    chain.insert(0, current.id)
+    return chain
+
+
 def _analyze_ast(tree: ast.AST, code: str) -> None:
     """
     Analyze AST for unsafe operations.
@@ -134,7 +171,47 @@ def _analyze_ast(tree: ast.AST, code: str) -> None:
     Raises:
         CodeValidationError: If unsafe operations found
     """
-    for node in ast.walk(tree):
+    nodes = list(ast.walk(tree))
+    has_removal = any(
+        isinstance(node, ast.Attribute) and node.attr == 'remove'
+        for node in nodes
+    )
+    for node in nodes:
+        if has_removal:
+            binds_bpy = (
+                isinstance(node, ast.Name) and node.id == 'bpy'
+                and isinstance(node.ctx, (ast.Store, ast.Del))
+                or isinstance(node, ast.arg) and node.arg == 'bpy'
+                or isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
+                and node.name == 'bpy'
+                or isinstance(node, ast.ExceptHandler) and node.name == 'bpy'
+                or isinstance(node, ast.alias) and (
+                    node.asname == 'bpy' and node.name != 'bpy'
+                    or node.name == '*'
+                )
+                or isinstance(node, ast.ImportFrom) and any(
+                    (alias.asname or alias.name) == 'bpy' for alias in node.names
+                )
+                or isinstance(node, getattr(ast, 'MatchAs', ())) and node.name == 'bpy'
+                or isinstance(node, getattr(ast, 'MatchStar', ())) and node.name == 'bpy'
+                or isinstance(node, getattr(ast, 'MatchMapping', ())) and node.rest == 'bpy'
+                or isinstance(node, ast.Attribute)
+                and isinstance(node.ctx, (ast.Store, ast.Del))
+                and _get_attribute_chain(node)[:2] == ['bpy', 'data']
+            )
+            if binds_bpy:
+                raise CodeValidationError(
+                    f"Cannot rebind 'bpy' when using remove at line {node.lineno}"
+                )
+            if (
+                isinstance(node, ast.Name)
+                and isinstance(node.ctx, ast.Load)
+                and node.id in {'globals', 'locals', 'vars', 'setattr', 'delattr'}
+            ):
+                raise CodeValidationError(
+                    f"Cannot use '{node.id}' when using remove at line {node.lineno}"
+                )
+
         # Check imports
         if isinstance(node, ast.Import):
             for alias in node.names:
@@ -160,11 +237,25 @@ def _analyze_ast(tree: ast.AST, code: str) -> None:
             # Block specific dangerous attributes
             dangerous_attrs = {
                 'system', 'popen', 'spawn', 'fork', 'exec',
-                'execl', 'execv', 'kill', 'remove', 'rmdir',
+                'execl', 'execv', 'kill', 'rmdir',
                 'unlink', 'mkdir', 'makedirs', 'chdir',
             }
             
-            if attr_name in dangerous_attrs:
+            # Only explicit Blender data collections are supported for removal.
+            if attr_name == 'remove':
+                attr_chain = _get_attribute_chain(node)
+                if not (
+                    len(attr_chain) == 4
+                    and attr_chain[:2] == ['bpy', 'data']
+                    and attr_chain[2] in REMOVABLE_DATA_COLLECTIONS
+                ):
+                    raise CodeValidationError(
+                        f"Blocked attribute access '{attr_name}' at line {node.lineno} "
+                        f"(use an explicit Blender API path, such as "
+                        f"bpy.data.objects.remove(obj, do_unlink=True); "
+                        f"aliases and indexed receivers are not supported)"
+                    )
+            elif attr_name in dangerous_attrs:
                 raise CodeValidationError(
                     f"Blocked attribute access '{attr_name}' at line {node.lineno}"
                 )
@@ -228,12 +319,12 @@ def execute_code(code: str, context: Any) -> None:
     
     # Execute code
     try:
-        if config.DEBUG_MODE:
+        if config.get_debug():
             print(f"[DEBUG] Executing code...")
         
         exec(code, namespace)
         
-        if config.DEBUG_MODE:
+        if config.get_debug():
             print(f"[DEBUG] Execution completed successfully")
     
     except CodeValidationError:
@@ -257,7 +348,7 @@ def execute_code(code: str, context: Any) -> None:
                 if last_frame.filename == '<string>':
                     error_msg = f"Line {last_frame.lineno}: {error_msg}"
         
-        if config.DEBUG_MODE:
+        if config.get_debug():
             print(f"[DEBUG] Execution failed: {error_msg}")
             traceback.print_exc()
         
@@ -351,7 +442,7 @@ def test_executor_security() -> None:
     Test the executor security with various malicious code samples.
     Only runs in debug mode.
     """
-    if not config.DEBUG_MODE:
+    if not config.get_debug():
         return
     
     print("\n" + "=" * 70)
