@@ -1,10 +1,49 @@
+import importlib.util
 from pathlib import Path
 from runpy import run_path
+import sys
+from types import ModuleType, SimpleNamespace
 import unittest
+from unittest.mock import MagicMock, Mock, patch
 
 
 VERSION_MODULE = Path(__file__).resolve().parents[1] / "blender_llm_addon" / "version.py"
 VERSION_API = run_path(str(VERSION_MODULE))
+
+
+class PreferencesVersionTests(unittest.TestCase):
+    def test_preferences_do_not_duplicate_blender_version(self):
+        package_name = "preferences_test_addon"
+        bpy = ModuleType("bpy")
+        props = ModuleType("bpy.props")
+        for name in ("StringProperty", "BoolProperty", "EnumProperty",
+                     "FloatProperty", "IntProperty", "CollectionProperty"):
+            setattr(props, name, Mock())
+        types = ModuleType("bpy.types")
+        types.AddonPreferences = type("AddonPreferences", (), {})
+        types.PropertyGroup = type("PropertyGroup", (), {})
+        config = ModuleType(f"{package_name}.config")
+        config.DEFAULT_TEMPERATURE = 0.5
+        config.DEFAULT_MAX_TOKENS = 100
+        config.DEFAULT_TIMEOUT = 30
+        modules = {
+            "bpy": bpy, "bpy.props": props, "bpy.types": types,
+            f"{package_name}.config": config,
+            f"{package_name}.operators": ModuleType(f"{package_name}.operators"),
+            f"{package_name}.panels": ModuleType(f"{package_name}.panels"),
+        }
+        spec = importlib.util.spec_from_file_location(
+            package_name, VERSION_MODULE.parent / "__init__.py",
+            submodule_search_locations=[str(VERSION_MODULE.parent)],
+        )
+        addon = importlib.util.module_from_spec(spec)
+        modules[package_name] = addon
+        with patch.dict(sys.modules, modules):
+            spec.loader.exec_module(addon)
+            layout = MagicMock()
+            addon.LLMAddonPreferences.draw(SimpleNamespace(layout=layout), None)
+            for label_call in layout.label.call_args_list:
+                self.assertFalse(label_call.kwargs.get("text", "").startswith("Version"))
 
 
 class SemanticVersionTests(unittest.TestCase):

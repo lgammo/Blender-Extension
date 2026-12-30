@@ -19,7 +19,7 @@
 
 ## Demo Video
 
-https://github.com/suryansh00001/Blender-Extension/raw/main/demo/video.mp4
+https://github.com/lgammo/Blender-Extension/raw/main/demo/video.mp4
 
 *Watch the addon in action - from prompt to execution*
 
@@ -94,7 +94,7 @@ Choose one provider (Gemini has a free tier):
 
 ```bash
 # Download
-git clone https://github.com/suryansh00001/Blender-Extension.git
+git clone https://github.com/lgammo/Blender-Extension.git
 ```
 
 Or download `blender_llm_addon.zip` from releases.
@@ -111,6 +111,9 @@ a specific interpreter. You can also run `python scripts/build_zip.py` directly.
 This builds `blender_llm_addon-X.Y.Z.zip` and copies it to
 `blender_llm_addon.zip`; `-h` shows help. The SemVer value in
 `blender_llm_addon/VERSION` is included in the addon and shown in its LLM panel.
+Blender displays the numeric version in the add-on preferences.
+Builds and releases synchronize Blender's literal `bl_info` version with
+`VERSION`, so Blender can discover the addon without importing it.
 You can rebuild a version until it is tagged; after that, bump `VERSION` before
 building changed addon files.
 
@@ -135,7 +138,7 @@ bash scripts/release.sh --bump minor   # major, minor, or patch
 bash scripts/release.sh --no-bump      # release the current VERSION
 ```
 
-The script commits `VERSION` (if bumped), builds the ZIPs, commits
+The script commits `VERSION` and Blender metadata (if bumped), builds the ZIPs, commits
 `blender_llm_addon.zip`, and creates an annotated `vX.Y.Z` tag. `BUILD_INFO`
 names the commit before the archive commit. It does not push.
 
@@ -249,7 +252,7 @@ indentation remain visible.
 → Enable preview mode → Check console for errors
 
 ### Still broken?
-→ Click "Test Configuration" → Check console output → [Open issue](https://github.com/suryansh00001/Blender-Extension/issues)
+→ Click "Test Configuration" → Check console output → [Open issue](https://github.com/lgammo/Blender-Extension/issues)
 
 **Common Error Messages:**
 - "Import blocked: os" - This is normal! Security feature blocking unsafe code
@@ -478,13 +481,15 @@ See [LICENSE](LICENSE) for full text.
 
 ## About
 
-**Author & Creator:** [Suryansh](https://github.com/suryansh00001)
+**Maintainer:** [lgammo](https://github.com/lgammo)
+
+**Original Author & Creator:** [Suryansh](https://github.com/suryansh00001)
 
 A developer passionate about AI, 3D graphics, and making powerful tools accessible to everyone. This project was built from scratch to bridge the gap between natural language and Blender's Python API.
 
 **Connect:**
-- GitHub: [@suryansh00001](https://github.com/suryansh00001)
-- Repository: [Blender-Extension](https://github.com/suryansh00001/Blender-Extension)
+- GitHub: [@lgammo](https://github.com/lgammo)
+- Repository: [Blender-Extension](https://github.com/lgammo/Blender-Extension)
 
 **Special Thanks:** Blender Foundation • OpenAI • Anthropic • Google • All contributors
 
@@ -492,7 +497,7 @@ A developer passionate about AI, 3D graphics, and making powerful tools accessib
 
 ## Links
 
-[Report Bug](https://github.com/suryansh00001/Blender-Extension/issues) • [Request Feature](https://github.com/suryansh00001/Blender-Extension/issues) • [Discussions](https://github.com/suryansh00001/Blender-Extension/discussions) • [Wiki](https://github.com/suryansh00001/Blender-Extension/wiki)
+[Report Bug](https://github.com/lgammo/Blender-Extension/issues) • [Request Feature](https://github.com/lgammo/Blender-Extension/issues) • [Discussions](https://github.com/lgammo/Blender-Extension/discussions) • [Wiki](https://github.com/lgammo/Blender-Extension/wiki)
 
 ---
 

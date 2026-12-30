@@ -1,4 +1,5 @@
 import argparse
+import ast
 import getpass
 import shutil
 import subprocess
@@ -12,6 +13,7 @@ ROOT = Path(__file__).resolve().parent.parent
 ADDON_DIR = ROOT / "blender_llm_addon"
 ARCHIVE = ROOT / "blender_llm_addon.zip"
 VERSION_FILE = ADDON_DIR / "VERSION"
+INIT_FILE = ADDON_DIR / "__init__.py"
 VERSION_API = run_path(str(ADDON_DIR / "version.py"))
 LEVELS = ("major", "minor", "patch")
 BUILD_INFO_NAME = f"{ADDON_DIR.name}/BUILD_INFO"
@@ -100,7 +102,35 @@ def source_files(root=ROOT):
         if path.is_file()
         and "__pycache__" not in path.parts
         and path.suffix != ".pyc"
+        and path != root / BUILD_INFO_NAME
     )
+
+
+def render_bl_info_version(source, version):
+    """Replace Blender's literal version tuple while preserving the other metadata."""
+    tree = ast.parse(source)
+    assignments = [
+        node for node in tree.body
+        if isinstance(node, ast.Assign)
+        and any(isinstance(target, ast.Name) and target.id == "bl_info"
+                for target in node.targets)
+    ]
+    if len(assignments) != 1 or not isinstance(assignments[0].value, ast.Dict):
+        raise ValueError("Expected one literal bl_info dictionary in __init__.py")
+    metadata = assignments[0].value
+    ast.literal_eval(metadata)
+    values = [
+        value for key, value in zip(metadata.keys, metadata.values)
+        if isinstance(key, ast.Constant) and key.value == "version"
+    ]
+    if len(values) != 1:
+        raise ValueError("Expected one version entry in bl_info")
+    node = values[0]
+    lines = source.splitlines(keepends=True)
+    start = sum(len(line) for line in lines[:node.lineno - 1]) + node.col_offset
+    end = sum(len(line) for line in lines[:node.end_lineno - 1]) + node.end_col_offset
+    value = str(VERSION_API["parse_version"](version)).encode("ascii")
+    return source[:start] + value + source[end:]
 
 
 def matches_tag(version, files, root=ROOT):
@@ -137,11 +167,17 @@ def main():
             "blender_llm_addon.zip. A tagged release is never changed."
         )
     )
-    parser.add_argument(
+    version_action = parser.add_mutually_exclusive_group()
+    version_action.add_argument(
         "-b",
         "--bump",
         metavar="LEVEL|X.Y.Z",
         help="set VERSION before building: major, minor, patch, or an exact version",
+    )
+    version_action.add_argument(
+        "--sync-version",
+        action="store_true",
+        help="synchronize Blender metadata with VERSION without building",
     )
     parser.add_argument(
         "-d",
@@ -162,6 +198,16 @@ def main():
     if not ADDON_DIR.is_dir():
         raise FileNotFoundError(f"Addon source directory not found: {ADDON_DIR}")
 
+    init_source = INIT_FILE.read_bytes()
+    updated_init = render_bl_info_version(init_source, version)
+    if args.sync_version:
+        if args.dry_run:
+            print(f"Version to sync: {version}")
+        elif updated_init != init_source:
+            INIT_FILE.write_bytes(updated_init)
+            print(f"Synchronized Blender metadata to {version}")
+        return
+
     files = source_files()
     if not files:
         raise FileNotFoundError(f"No addon files found in: {ADDON_DIR}")
@@ -170,6 +216,8 @@ def main():
     released = is_released(version)
     if version != current and released:
         sys.exit(f"Error: v{version} is already released; choose another version.")
+    if released and updated_init != init_source:
+        sys.exit(f"Error: v{version} is already released and Blender metadata is out of sync.")
     keep_existing = released and versioned_archive.exists()
     if (released and not matches_tag(version, files)) or (
         keep_existing and not matches_sources(versioned_archive, files)
@@ -190,6 +238,10 @@ def main():
         print(f"Version changed from {current} to {version}")
         if VERSION_FILE not in files:
             files.append(VERSION_FILE)
+
+    if updated_init != init_source:
+        INIT_FILE.write_bytes(updated_init)
+        print(f"Synchronized Blender metadata to {version}")
 
     if not keep_existing:
         info = build_info()

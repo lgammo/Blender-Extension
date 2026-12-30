@@ -1,22 +1,21 @@
 """Blender LLM Assistant - AI-powered code generation for Blender
 
-Author: Suryansh (https://github.com/suryansh00001)
+Original author: Suryansh (https://github.com/suryansh00001)
+Maintainer: lgammo (https://github.com/lgammo)
 License: MIT | Version: See VERSION
 """
 
-from .version import VERSION_TUPLE
-
 bl_info = {
     "name": "Blender LLM Assistant",
-    "author": "Suryansh",
-    "version": VERSION_TUPLE,
+    "author": "lgammo (maintainer), Suryansh (original author)",
+    "version": (0, 0, 1),
     "blender": (3, 0, 0),
     "location": "View3D > Sidebar > LLM",
     "description": "AI-powered assistant for Blender using LLM",
     "category": "3D View",
     "warning": "Executes AI-generated code - use with caution",
-    "doc_url": "https://github.com/yourusername/blender-llm-addon",
-    "tracker_url": "https://github.com/yourusername/blender-llm-addon/issues",
+    "doc_url": "https://github.com/lgammo/Blender-Extension",
+    "tracker_url": "https://github.com/lgammo/Blender-Extension/issues",
 }
 
 import bpy

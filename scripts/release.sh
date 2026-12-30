@@ -62,6 +62,7 @@ SCRIPT_DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
 cd "$SCRIPT_DIR/.."
 
 VERSION_FILE=blender_llm_addon/VERSION
+INIT_FILE=blender_llm_addon/__init__.py
 ARCHIVE=blender_llm_addon.zip
 
 [ -f "$VERSION_FILE" ] || die "$VERSION_FILE not found"
@@ -123,8 +124,8 @@ restore_on_failure() {
         else
             rm -f -- "$versioned_archive"
         fi
-        git reset -q -- "$VERSION_FILE" "$ARCHIVE"
-        git checkout -q -- "$VERSION_FILE" "$ARCHIVE"
+        git reset -q -- "$VERSION_FILE" "$INIT_FILE" "$ARCHIVE"
+        git checkout -q -- "$VERSION_FILE" "$INIT_FILE" "$ARCHIVE"
         git reset -q --keep "$start_commit"
         echo "Release failed; changes were rolled back." >&2
     fi
@@ -132,10 +133,13 @@ restore_on_failure() {
 }
 trap restore_on_failure EXIT
 
-# Commit VERSION before building so BUILD_INFO names a clean commit.
+# Commit version metadata before building so BUILD_INFO names a clean commit.
 if [ "$version" != "$current" ]; then
     printf '%s\n' "$version" > "$VERSION_FILE"
-    git add -- "$VERSION_FILE"
+fi
+bash "$SCRIPT_DIR/build_zip.sh" --sync-version
+git add -- "$VERSION_FILE" "$INIT_FILE"
+if ! git diff --cached --quiet; then
     git commit -q -m "Release $tag"
 fi
 
